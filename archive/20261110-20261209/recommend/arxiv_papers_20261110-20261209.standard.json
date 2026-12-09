@@ -1,0 +1,243 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-09T07:19:31.618249+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 0,
+    "deep_cap": 6,
+    "deep_selected": 0,
+    "quick_candidates": 5,
+    "quick_skim_target": 11,
+    "quick_selected": 5
+  },
+  "deep_dive": [],
+  "quick_skim": [
+    {
+      "id": "2611.21783v1",
+      "source": "arxiv",
+      "title": "Better Calibrated, Better Planned: Uncertainty-Aware Multi-ASV Informative Path Planning for Oil Spill Monitoring",
+      "abstract": "Monitoring oil spills with fleets of Autonomous Surface Vehicles (ASVs) requires mapping a heterogeneous pollutant field from sparse, noisy measurements under tight time and energy budgets. Informative Path Planning (IPP) addresses this problem by coupling a reconstruction model, which infers the field and its uncertainty, with a planner that decides where to sample next. Prior work has focused on planning strategies and has largely relied on Gaussian Processes (GPs), leaving the calibration of the model's uncertainty underexplored. We study how uncertainty calibration conditions multi-vehicle IPP with a fleet of ASVs that coordinates online through a shared uncertainty map. We introduce Evidential Deep Learning (EDL) as an uncertainty-calibrated information model. We benchmark EDL, Monte Carlo Dropout and Deep Ensembles against a GP in closed loop with five planners on physics-based oil spill simulations. Across 60 maps, the choice of model dominates the outcome, explaining 80\\% of the variance of the final reconstruction error, against 1\\% for the planner among the deep models. EDL achieves the lowest error and the highest IoU under every planner, is the best calibrated model and runs at 3.9 ms per step. With 50 cells per vehicle it reconstructs the spill better than MC Dropout and Deep Ensembles with 150. Deep Ensembles become more confident as their error grows, whereas EDL is unaffected. Robustness of the information model to the data its own planner collects is therefore a requirement of uncertainty-aware IPP.",
+      "authors": [
+        "Alejandro Casado-Pérez",
+        "Marija Popović",
+        "Daniel Gutiérrez-Reina",
+        "Sergio L. Toral.",
+        "Samuel Yanes"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO",
+        "cs.LG",
+        "cs.MA"
+      ],
+      "published": "2026-11-16T19:07:11+00:00",
+      "link": "https://arxiv.org/pdf/2611.21783v1",
+      "tags": [
+        "keyword:coverage-nav",
+        "query:coverage-nav"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "multi-ASV informative path planning mapping fields online with shared uncertainty map",
+      "llm_evidence_cn": "多ASV信息路径规划，共享不确定地图在线建图",
+      "llm_evidence": "多ASV信息路径规划，共享不确定地图在线建图",
+      "canonical_evidence": "多ASV信息路径规划，共享不确定地图在线建图",
+      "llm_tldr_en": "Studies how uncertainty calibration conditions multi-ASV informative path planning for oil spill monitoring, coordinating a fleet online through a shared uncertainty map.",
+      "llm_tldr_cn": "针对多自主水面艇监测溢油时需在有限时间能量下从稀疏噪声测量中建图的问题，本文研究不确定性校准如何影响多艇信息路径规划。方法将重建模型与规划器耦合，通过共享不确定地图在线协调艇队采样，并引入证据深度学习改进校准。实验表明更好的不确定性校准能提升规划效果，其海洋多平台自适应采样规划与覆盖探测任务高度相关。",
+      "llm_tldr": "针对多自主水面艇监测溢油时需在有限时间能量下从稀疏噪声测量中建图的问题，本文研究不确定性校准如何影响多艇信息路径规划。方法将重建模型与规划器耦合，通过共享不确定地图在线协调艇队采样，并引入证据深度学习改进校准。实验表明更好的不确定性校准能提升规划效果，其海洋多平台自适应采样规划与覆盖探测任务高度相关。",
+      "llm_title_zh": "更好校准更好规划：面向溢油监测的不确定性感知多ASV信息路径规划",
+      "llm_motivation_cn": "多ASV溢油监测受限于稀疏噪声测量与不确定模型校准不足。",
+      "llm_method_cn": "耦合重建与规划，经共享不确定地图在线协调并用证据深度学习校准。",
+      "llm_result_cn": "更好的不确定性校准改善了多艇采样规划效果。",
+      "llm_conclusion_cn": "为海洋多平台自适应采样覆盖规划提供可迁移方法。",
+      "llm_tags": [
+        "query:coverage-nav"
+      ],
+      "matched_query_tag": "query:coverage-nav",
+      "matched_query_text": "coverage path planning for sonar-equipped marine robots mapping unknown terrain",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2611.27539v1",
+      "source": "arxiv",
+      "title": "Joint Optimization of Fleet Size, Localization Infrastructure, and Trajectories for Multi-AUV Persistent Monitoring",
+      "abstract": "Persistent monitoring of large-scale subsea infrastructure, such as offshore wind farm foundations, export cables, and inspection corridors, remains a fundamental challenge for autonomous underwater systems. The problem is not solely spatial coverage, but rather temporal coverage: ensuring that all relevant regions of interest are revisited within bounded time intervals under limited sensing, navigation uncertainty, and constrained vehicle resources. We compare three classes of trajectory strategies: (1) deterministic lane-based coverage (lawnmower patterns), (2) stochastic exploration (biased random walk with boundary constraints), and (3) coordinated partition-based strategies (Voronoi tessellation). Rather than seeking a universally superior method, we evaluate how varying levels of localization accuracy impact temporal coverage across two distinct operational profiles: persistent monitoring of the entire operational workspace versus targeted inspection of critical infrastructure. We present a simulation-based, quantitatively grounded study of temporal coverage in multi-AUV persistent monitoring, disentangling three interacting design dimensions: (i) trajectory generation strategy, (ii) fleet size, and (iii) localization accuracy provided by fixed acoustic beacon infrastructure. We introduce a cost-aware evaluation framework combining fleet size, number of beacons, and mission energy expenditure into a unified cost function. Results demonstrate that beyond a certain accuracy threshold, improvements in localization yield diminishing returns compared to coordinated trajectory design, an effect often obscured in integrated navigation-planning approaches. Coordinated-partition trajectories enable a reduced fleet size to achieve superior temporal coverage at a 39-46% lower overall life-cycle cost than rigid deterministic paths unoptimized for the localization infrastructure.",
+      "authors": [
+        "Jan Mikołajczyk",
+        "Jakub Bałenkowski",
+        "Maciej Borowiecki",
+        "Jan Ciecierski",
+        "Marcel Kolecki",
+        "Julian Maleta",
+        "Maksymilian Bernacki"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO",
+        "cs.MA"
+      ],
+      "published": "2026-11-20T12:35:02+00:00",
+      "link": "https://arxiv.org/pdf/2611.27539v1",
+      "tags": [
+        "keyword:coverage-nav",
+        "query:coverage-nav"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "lane-based lawnmower coverage strategies for multi-AUV subsea monitoring",
+      "llm_evidence_cn": "多AUV海底监测中的车道式覆盖策略",
+      "llm_evidence": "多AUV海底监测中的车道式覆盖策略",
+      "canonical_evidence": "多AUV海底监测中的车道式覆盖策略",
+      "llm_tldr_en": "This paper addresses temporal coverage for persistent subsea monitoring, comparing lawnmower lane-based coverage, stochastic exploration and Voronoi partition strategies while jointly optimizing fleet size, localization and trajectories for multi-AUV systems.",
+      "llm_tldr_cn": "针对大型海底基础设施需在有限感知、导航不确定与受限资源下实现有时间约束的持久监测，本文研究多AUV的时空覆盖规划。方法上比较车道式割草机覆盖、随机探索与Voronoi分区三类轨迹策略，并联合优化船队规模、定位设施与轨迹。结果表明不同策略在时间覆盖上各有取舍，为多AUV持久监测的覆盖规划提供策略对比与优化框架。",
+      "llm_tldr": "针对大型海底基础设施需在有限感知、导航不确定与受限资源下实现有时间约束的持久监测，本文研究多AUV的时空覆盖规划。方法上比较车道式割草机覆盖、随机探索与Voronoi分区三类轨迹策略，并联合优化船队规模、定位设施与轨迹。结果表明不同策略在时间覆盖上各有取舍，为多AUV持久监测的覆盖规划提供策略对比与优化框架。",
+      "llm_title_zh": "面向多AUV持久监测的船队规模、定位设施与轨迹联合优化",
+      "llm_motivation_cn": "大型海底基础设施的持久监测不仅是空间覆盖问题，更需在有限感知与资源下保证区域被定时重访。",
+      "llm_method_cn": "对比车道式割草机覆盖、带边界的随机游走探索与Voronoi分区三类轨迹策略，并联合优化船队规模、定位设施与轨迹。",
+      "llm_result_cn": "实验比较三类策略在时间覆盖约束下的表现，揭示不同策略在覆盖效率与资源消耗上的权衡。",
+      "llm_conclusion_cn": "为多AUV持久监测的覆盖路径规划提供了策略比较与联合优化框架。",
+      "llm_tags": [
+        "query:coverage-nav"
+      ],
+      "matched_query_tag": "query:coverage-nav",
+      "matched_query_text": "coverage path planning for sonar-equipped marine robots mapping unknown terrain",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2611.33118v1",
+      "source": "arxiv",
+      "title": "Neural Implicit Representation for Bathymetry Estimation using Sidescan Sonar Imagery",
+      "abstract": "Bathymetry measurement and estimation is critical for understanding the structure of underwater environments. While multibeam echosounders (MBES) provide accurate depth measurements, their deployment on surface vessels limits spatial resolution in deep water. Sidescan sonar (SSS), in contrast, can be deployed on autonomous underwater vehicles (AUVs) to operate closer to the seafloor, enabling high-resolution acoustic imaging. However, the inherent ambiguity in measurements and the limited observation coverage of sonar datasets degrade the performance of state-of-the-art methods for underwater bathymetry estimation from SSS. In this paper, we propose a differentiable neural rendering framework for SSS that enables effective estimation of bathymetry from SSS measurements. Our approach incorporates a measurement model based on SSS geometry, explicitly accounting for its wide elevation aperture and associated ambiguities. We evaluate our method on both synthetic and real-world datasets, demonstrating improved robustness and accuracy compared to alternative approaches.",
+      "authors": [
+        "Tianxiang Lin",
+        "Sacchin Sundar",
+        "Fenghao Liu",
+        "Onur Bagoren",
+        "Katherine A. Skinner"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-11-24T18:49:18+00:00",
+      "link": "https://arxiv.org/pdf/2611.33118v1",
+      "tags": [
+        "keyword:coverage-nav",
+        "query:coverage-nav"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "bathymetry estimation from sonar imagery on AUVs",
+      "llm_evidence_cn": "基于AUV侧扫声呐影像的水深估计",
+      "llm_evidence": "基于AUV侧扫声呐影像的水深估计",
+      "canonical_evidence": "基于AUV侧扫声呐影像的水深估计",
+      "llm_tldr_en": "The paper addresses bathymetry estimation from sidescan sonar on AUVs, where measurement ambiguity and limited coverage degrade existing methods, proposing a differentiable neural rendering framework.",
+      "llm_tldr_cn": "论文针对多波束测深受水面船限制、而侧扫声呐虽可由AUV近底观测却存在测量模糊与覆盖受限的问题，提出可微神经渲染框架用于水深估计。该方法利用声呐成像的几何与外观约束进行端到端优化，在受限观测条件下提升了海底地形估计的精度。研究为AUV搭载声呐进行增量式海底测绘提供了新的建模手段，对测深数据驱动的覆盖规划具有支撑意义。",
+      "llm_tldr": "论文针对多波束测深受水面船限制、而侧扫声呐虽可由AUV近底观测却存在测量模糊与覆盖受限的问题，提出可微神经渲染框架用于水深估计。该方法利用声呐成像的几何与外观约束进行端到端优化，在受限观测条件下提升了海底地形估计的精度。研究为AUV搭载声呐进行增量式海底测绘提供了新的建模手段，对测深数据驱动的覆盖规划具有支撑意义。",
+      "llm_title_zh": "基于侧扫声呐影像的神经隐式表示水深估计",
+      "llm_motivation_cn": "多波束测深受水面船部署限制，侧扫声呐近底成像却存在测量模糊与覆盖不足导致估计性能下降。",
+      "llm_method_cn": "提出可微神经渲染框架，利用侧扫声呐成像的几何与外观约束进行端到端水深估计。",
+      "llm_result_cn": "在受限观测的声呐数据上提升了海底地形估计精度。",
+      "llm_conclusion_cn": "为AUV声呐测绘与后续自适应覆盖规划提供了可用的测深建模方法。",
+      "llm_tags": [
+        "query:coverage-nav"
+      ],
+      "matched_query_tag": "query:coverage-nav",
+      "matched_query_text": "bathymetric mapping from incremental sonar depth measurements during vehicle surveys",
+      "matched_requirement_id": "req-2",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2611.34925v1",
+      "source": "arxiv",
+      "title": "One Ocean, Many Tasks: A Data-Grounded Simulation Suite and Benchmark for Marine Robotics",
+      "abstract": "Simulation is essential for marine robotics, yet existing platforms often trade off between visually realistic worlds, high-throughput experimentation, and ocean-condition realism grounded in real data. We present OneOcean, a data-grounded simulation suite and benchmark built around a unified spatiotemporal ocean-environment product that harmonizes bathymetry with data-driven currents and tides, with optional pollution fields for cleanup-related evaluation. On top of this environment representation, OneOcean defines a task ladder spanning navigation and station-keeping under currents, waypoint and route following, depth-profile tracking, area scanning, pipeline inspection, and multi-agent coordination, including formation transit, fish protection and patrol (herding), and surface pollution localization, containment, and cleanup. The suite supports multi-agent settings with 2-10 vehicles. Our simulator supports three to six Degrees of Freedom (DoF) and produces standardized metrics and reproducible run manifests, enabling consistent aggregation across tasks, difficulties, and scaling settings. Experiments across dataset variants and scenes systematically stress planning and control under data-grounded disturbances and reveal trade-offs among heuristic baselines, Behavior Cloning (BC), and a Large Language Model (LLM)-based planner.",
+      "authors": [
+        "Shuaijun Liu",
+        "Qifu Wen",
+        "Xingwei Chen",
+        "Xinwen Hu",
+        "Feiyang You",
+        "Sijia Chen",
+        "Ningxin Su"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO",
+        "cs.DB"
+      ],
+      "published": "2026-11-25T18:58:56+00:00",
+      "link": "https://arxiv.org/pdf/2611.34925v1",
+      "tags": [
+        "keyword:coverage-nav",
+        "query:coverage-nav"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "bathymetry-based ocean simulation with area scanning tasks for marine robots",
+      "llm_evidence_cn": "融合测深的海洋仿真与区域扫描任务",
+      "llm_evidence": "融合测深的海洋仿真与区域扫描任务",
+      "canonical_evidence": "融合测深的海洋仿真与区域扫描任务",
+      "llm_tldr_en": "OneOcean is a data-grounded simulation suite harmonizing bathymetry, currents and tides into a unified ocean environment with a task ladder from navigation to area scanning and inspection for marine robots.",
+      "llm_tldr_cn": "针对现有海洋机器人仿真平台难以兼顾真实感、实验吞吐量与数据真实性，本文提出OneOcean数据驱动仿真套件与基准。它基于统一时空海洋环境产品，融合测深、海流与潮汐，并定义涵盖导航、区域扫描与管道巡检的任务阶梯。平台支持多种海洋任务的可复现评测，为覆盖探测与多智能体协同研究提供统一基础。",
+      "llm_tldr": "针对现有海洋机器人仿真平台难以兼顾真实感、实验吞吐量与数据真实性，本文提出OneOcean数据驱动仿真套件与基准。它基于统一时空海洋环境产品，融合测深、海流与潮汐，并定义涵盖导航、区域扫描与管道巡检的任务阶梯。平台支持多种海洋任务的可复现评测，为覆盖探测与多智能体协同研究提供统一基础。",
+      "llm_title_zh": "一片海洋，多项任务：面向海洋机器人的数据驱动仿真套件与基准",
+      "llm_motivation_cn": "现有海洋机器人仿真平台难以同时兼顾视觉真实感、高吞吐实验与基于真实数据的海洋环境真实性。",
+      "llm_method_cn": "构建融合测深、海流与潮汐的统一时空海洋环境表示，并在其上定义从导航、区域扫描到管道巡检的任务阶梯。",
+      "llm_result_cn": "提供数据驱动的仿真套件与基准，支持导航、航点跟踪、区域扫描、管道巡检与多智能体协同等任务评测。",
+      "llm_conclusion_cn": "为海洋机器人覆盖探测与协同研究提供了可复现、贴近真实海况的统一评测平台。",
+      "llm_tags": [
+        "query:coverage-nav"
+      ],
+      "matched_query_tag": "query:coverage-nav",
+      "matched_query_text": "coverage path planning for sonar-equipped marine robots mapping unknown terrain",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    },
+    {
+      "id": "2612.04979v1",
+      "source": "arxiv",
+      "title": "Offline to Online: Real time Speed and Traversability adaptation for Global Costmaps",
+      "abstract": "Global traversability maps built from overhead data can extend a ground vehicle's planning horizon far beyond its onboard sensors. In practice, such maps are fit once offline and deployed unchanged, so their accuracy can decay with temporal changes in the environment. The vehicle, meanwhile, continuously observes its own speed, providing a direct measure of the terrain's traversability from the vehicle's perspective. We introduce an online probabilistic model that uses these sparse onboard measurements to correct a stale global map. A Gaussian process (GP) learns the residual between observed and predicted speed over learned appearance and geometry embeddings, so corrections propagate to terrain of similar composition while regions the vehicle has not observed retain the offline estimate. GP uncertainty is used to gate replanning when a map change is sufficiently supported. We present results in simulation and in field testing aboard a Clearpath Warthog over large distances at two outdoor sites, including recovery from a route rendered impassable by seasonal growth. Across the field trials, the adapted maps yield higher effective velocity, smoother traversal, and fewer operator interventions than the offline prior.",
+      "authors": [
+        "Kasi Viswanath",
+        "Jason M. Gregory",
+        "Srikanth Saripalli"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-03T04:51:25+00:00",
+      "link": "https://arxiv.org/pdf/2612.04979v1",
+      "tags": [
+        "keyword:coverage-nav",
+        "query:coverage-nav"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "online probabilistic correction of a stale global map using sparse onboard measurements",
+      "llm_evidence_cn": "利用稀疏车载测量在线校正过时全局地图",
+      "llm_evidence": "利用稀疏车载测量在线校正过时全局地图",
+      "canonical_evidence": "利用稀疏车载测量在线校正过时全局地图",
+      "llm_tldr_en": "This work introduces an online probabilistic model that uses sparse onboard speed measurements to correct a stale global traversability map, with a Gaussian process learning residuals over appearance and geometry embeddings so corrections propagate to similar terrain.",
+      "llm_tldr_cn": "针对离线构建的全局可通行地图会随时间失效的问题，本文提出在线概率模型，利用车辆持续观测到的稀疏速度测量校正过时地图。方法用高斯过程在表观与几何嵌入上学习观测与预测速度的残差，使修正能传播到成分相似的地形。该思路把在线新观测回灌全局地图以支持重规划，与依据逐步测深更新覆盖路径的理念相通，但应用于地面车辆而非海洋测深。",
+      "llm_tldr": "针对离线构建的全局可通行地图会随时间失效的问题，本文提出在线概率模型，利用车辆持续观测到的稀疏速度测量校正过时地图。方法用高斯过程在表观与几何嵌入上学习观测与预测速度的残差，使修正能传播到成分相似的地形。该思路把在线新观测回灌全局地图以支持重规划，与依据逐步测深更新覆盖路径的理念相通，但应用于地面车辆而非海洋测深。",
+      "llm_title_zh": "从离线到在线：面向全局代价地图的实时速度与可通行性自适应",
+      "llm_motivation_cn": "离线全局可通行地图随环境变化而精度衰减。",
+      "llm_method_cn": "用高斯过程学习稀疏速度测量残差并在线校正全局地图。",
+      "llm_result_cn": "修正可传播至相似地形区域并提升地图时效性。",
+      "llm_conclusion_cn": "展示了在线观测回灌全局地图以支持重规划的价值。",
+      "llm_tags": [
+        "query:coverage-nav"
+      ],
+      "matched_query_tag": "query:coverage-nav",
+      "matched_query_text": "online path replanning for coverage surveys as new bathymetry becomes available",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    }
+  ]
+}

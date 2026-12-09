@@ -1,0 +1,1469 @@
+1
+Better Calibrated, Better Planned: Uncertainty-Aware Multi-ASV
+Informative Path Planning for Oil Spill Monitoring
+Alejandro Casado-P´erez, Marija Popovi´c, Daniel Guti´errez-Reina, Sergio L. Toral. and Samuel Yanes
+Abstract—Monitoring oil spills with fleets of Autonomous Sur-
+face Vehicles (ASVs) requires mapping a heterogeneous pollutant
+field from sparse, noisy measurements under tight time and
+energy budgets. Informative Path Planning (IPP) addresses this
+problem by coupling a reconstruction model, which infers the
+field and its uncertainty, with a planner that decides where to
+sample next. Prior work has focused on planning strategies and
+has largely relied on Gaussian Processes (GPs), leaving the cali-
+bration of the model’s uncertainty underexplored. We study how
+uncertainty calibration conditions multi-vehicle IPP with a fleet of
+ASVs that coordinates online through a shared uncertainty map.
+We introduce Evidential Deep Learning (EDL) as an uncertainty-
+calibrated information model. We benchmark EDL, Monte Carlo
+Dropout and Deep Ensembles against a GP in closed loop with
+five planners on physics-based oil spill simulations. Across 60
+maps, the choice of model dominates the outcome, explaining
+80% of the variance of the final reconstruction error, against
+1% for the planner among the deep models. EDL achieves the
+lowest error and the highest IoU under every planner, is the best
+calibrated model and runs at 3.9 ms per step. With 50 cells per
+vehicle it reconstructs the spill better than MC Dropout and Deep
+Ensembles with 150. Deep Ensembles become more confident as
+their error grows, whereas EDL is unaffected. Robustness of the
+information model to the data its own planner collects is therefore
+a requirement of uncertainty-aware IPP.
+Index Terms—Autonomous Surface Vehicle, Informative Path
+Planning, uncertainty quantification, environmental monitoring,
+scalar field reconstruction.
+I. INTRODUCTION
+Oil spills are one of the main threats to water bodies,
+and reducing pollutant discharges is an explicit target of
+Sustainable Development Goal 6 [1]. Mapping a spill requires
+sampling a heterogeneous field over a large area with a few
+vehicles and a limited budget of time or energy.
+Informative Path Planning (IPP) [2] studies how a vehicle,
+or a fleet of vehicles, should move in order to maximize the
+information acquired about an environment under strict limits
+of budget, time, or energy. Rather than following a predefined
+route, each vehicle decides its next action as a function
+of the information it has already collected, so that sensing
+and planning become coupled processes. The measurements
+gathered by the fleet are processed into an information model
+that serves as a representation of the state of the environment
+Manuscript received ...
+This work was supported by Project PID2024-158365OB-C21 funded by
+MICIU/AEI/10.13039/501100011033 and by FEDER, UE And Universidad
+de Sevilla. (2022). VII Plan Propio de Investigaci´on y Transferencia (2022-
+2025). Vicerrectorado de Investigaci´on.
+A. Casado-P´erez, D. Guti´errez-Reina, S. L. Toral and S. Yanes are with the
+Departamento de Ingenier´ıa Electr´onica, Escuela T´ecnica Superior de Inge-
+nier´ıa, Universidad de Sevilla, 41005 Sevilla, Espa˜na (email: acasado4@us.es)
+M. Popovi´c is with MAVLab, Faculty of Aerospace Engineering, TU Delft,
+The Netherlands
+and updates as new data arrive. This model turns the sparse
+measurements into an uncertainty map used by the planner
+to take intelligent decisions that optimize a defined task, be
+it information gathering, geofencing or detection of pollution
+sources.
+IPP is therefore only as effective as its information model.
+If the uncertainty does not reflect where the model is wrong,
+adaptivity brings little benefit over a precomputed coverage
+path [3]. The information model must meet three requirements
+at once. First, an accurate reconstruction which is the objective
+of the mission. Second, an uncertainty that locates the recon-
+struction error, which is the signal the planner acts upon. Third,
+a cost low enough to be queried at every decision step of every
+vehicle. Gaussian Processes (GPs) [4] are the usual choice in
+IPP as they naturally provide a mean and uncertainty map,
+but their cost grows with the number of samples and their
+variance depends mainly on where the samples were taken
+rather than on what was measured. Deep uncertainty-aware
+models reconstruct the field at a constant cost, but sampling-
+based ones such as Monte Carlo Dropout (MC Dropout) [5]
+and Deep Ensembles [6] need several forward passes per
+prediction. Evidential Deep Learning (EDL) [7] returns the
+reconstruction and its aleatoric and epistemic uncertainty in a
+single forward pass.
+The closed loop adds a requirement that is easy to overlook.
+The planner decides which observations the model receives, so
+in operation the model is queried on data whose distribution
+its own uncertainty has shaped, not on the data it was trained
+on. An uncertainty-guided fleet concentrates its samples where
+the uncertainty is high, typically on the spill, and a model that
+is accurate offline can fail on such data.
+If its predictions are inaccurate or its uncertainty is miscal-
+ibrated, the planner is steered towards uninformative regions,
+and IPP degrades into blind exploration. Conversely, a model
+that predicts not only the value of the monitored variable
+but also quantifies the reliability of each prediction tells the
+planner where new measurements are most valuable. The
+premise of this paper is that better uncertainty estimates lead to
+better navigation and lower reconstruction error. Accordingly,
+we study how the calibration of the reconstruction model
+affects decision-making in a multi-agent, uncertainty-aware
+IPP system. The novelty of this paper falls on the use of
+Evidential Deep Learning (EDL) [7] as a fast, calibrated and
+reliable model for IPP.
+This paper studies EDL as the information model of a multi-
+ASV IPP system and asks how much of the performance of the
+system is due to the model and how much to the planner. We
+compare EDL, Monte Carlo Dropout, Deep Ensembles and a
+GP in closed loop with five planners on physics-based oil spill
+arXiv:2611.21783v1  [cs.RO]  16 Nov 2026
+
+
+2
+Fig. 1. Uncertainty-aware multi-agent IPP loop studied in this paper, shown at one step of a simulated mission. A fleet of four ASVs samples a physics-based
+oil spill simulation f(x). The sparse measurements are passed to the information model, EDL, which returns in a single forward pass the reconstruction ˆf(x)
+(dashed: ground-truth spill contour) and its uncertainty σ(x), subject to boundary conditions. The inset compares the error-uncertainty calibration of EDL
+with that of MC Dropout, Deep Ensembles and a GP. The planner uses the normalized σtotal to choose the next waypoints of each agent (dashed arrows)
+under the mission constraints, and therefore chooses the data the model receives at the next step.
+simulations. To separate the effect of the uncertainty on the
+paths from its effect on the reconstruction, we reconstruct the
+observations collected by every fleet with the same network.
+Fig. 1 summarizes the sensing-learning-planning loop studied
+in this paper.
+The contributions of this paper are: First, the use of EDL as
+the information model of a multi-ASV IPP system presenting
+low error, high IoU and best uncertainty calibration at a single
+forward pass. Second, evidence that a calibrated uncertainty
+not only provides a better reconstruction of the environment,
+but makes path planners select more informative targets.
+II. RELATED WORKS
+Gaussian Processes (GPs) with a stationary radial basis
+function (RBF) kernel are the default information model
+in IPP [4]. In aquatic monitoring with ASVs, they have
+been combined with Bayesian optimization [8] and multi-
+agent reinforcement learning [9]. However, they present three
+limitations for long missions in water bodies. Exact inference
+scales with the number of samples D as O(D3), stationary and
+homoscedastic noise assume uniform correlation and noise,
+which fails near shores or spill fronts, and the posterior
+variance depends on where samples were taken but only
+weakly on what was measured, making it a poor proxy of
+the error [3]. Sparse variational GPs reduce the cost through
+inducing points [10] and have been applied to single- and
+multi-robot IPP [11], [12]; local GPs let the correlation vary
+across regions [13]; and non-stationary kernels [14], notably
+the Attentive Kernel [3], aim to make the variance track
+the prediction error. Each extension, however, targets one
+limitation at the cost of extra hyperparameters and per-step
+optimization, and the model must still be refitted online as
+data arrive.
+Learning models have also been used for IPP
+[2]. Most
+learning-based works learn the policy [9] while keeping a GP-
+type belief. Learned models reconstruct a field from sparse
+sensors at a constant inference cost [15], [16]. However, they
+are trained to minimize the reconstruction error and return
+a point estimate without a per-location uncertainty. In deep
+regression, uncertainty decomposes into aleatoric and epis-
+temic terms [17]. The former is learned with a heteroscedastic
+likelihood, while the latter is approximated by sampling, via
+MC Dropout [5] or Deep Ensembles [6], whose cost grows
+with the number of passes and whose calibration degrades
+under distribution shift [18] as is the case in IPP. EDL
+instead obtains it in closed form by predicting the parameters
+of a Normal-Inverse-Gamma distribution in a single forward
+pass [7], and has been applied to real-time perception and
+pool-based active learning [19], although its epistemic term is
+a heuristic rather than an exact posterior variance [20].
+For IPP this is not a limitation. The planner does not
+compare uncertainty with a physical quantity but ranks lo-
+cations by their predicted uncertainty as a proxy of expected
+error reduction. What guidance requires is therefore that the
+regions of high uncertainty coincide with the regions of high
+reconstruction error, not that the predicted variance equals
+the error variance. We evaluate both properties separately.
+The overlap between high-uncertainty and high-error cells
+measures the uncertainty as an acquisition signal [21].
+To the best of our knowledge, EDL has not been used
+as the information model of an IPP system, where sampling
+is constrained by motion, budget and coordination. Finally,
+deep uncertainty-aware models have been coupled with single-
+vehicle planning [22], while multi-agent IPP has relied on
+GPs [12], [23]. This paper addresses these gaps by bench-
+marking MC Dropout, Deep Ensembles and EDL against a GP
+in closed loop with five planners and a fleet of four ASVs to
+answer the following question. Does an uncertainty estimator
+calibrated on the training distribution remain reliable in closed-
+loop operation across different planners and self-collected fleet
+observations?
+III. STATEMENT OF THE PROBLEM
+Consider a fleet of N homogeneous vehicles that navigate
+a bounded environment X
+⊂R2 discretized into a 2D
+occupancy grid represented as a graph G = (V, E) where
+each node v ∈V corresponds to a free cell and edges connect
+adjacent traversable cells. Let P = {pn | n = 1, 2, . . . , N} be
+
+
+3
+the fleet of vehicles where agent n occupies a node p(t)
+n ∈V
+at decision step t, and selects its next node according to
+a policy π. Let f : X →R be an unknown scalar field
+describing the environmental phenomenon to be monitored
+(e.g., pollutant concentration or debris intensity), assumed
+static over the mission horizon T. After Nt decision steps, the
+fleet has collected D = {(xi, yi)}N·Nt
+i=1
+measurements, where
+xi ∈V denotes the measurement location and yi ∈R is the
+corresponding observation according to
+yi = g(f, xi) + εi,
+εi ∼N(0, σ2
+n),
+(1)
+where g is an observation model which encodes the sensor
+measurement process (e.g., pointwise, conic-shaped) and εi is
+zero-mean Gaussian sensor noise with variance σ2
+n, indepen-
+dent across measurements and of f and xi.
+The mission objective is to build an information model ˆf of
+the environment that reconstructs the underlying environmen-
+tal state f from the sparse, partial observations gathered by
+the vehicles along their paths using a surrogate model m(D).
+Performance is evaluated through the RMSE, Eq. (23) at the
+end of the mission, i.e., at step T:
+min RMSE
+ f, ˆf
+
+.
+(2)
+The optimization variable is the set of paths, and IPP must
+provide the paths whose measurements yield the most accurate
+reconstruction of the field.
+A. Constraints
+To guarantee that missions are feasible and prevent collision
+configurations, the following hard constraints have been con-
+sidered. First, node exclusivity. Only one agent can be assigned
+to a node in the same decision step to avoid overlaps
+pt
+m̸ = pt
+n
+∀m, n ∈{1, 2, . . . , N}, m̸ = n.
+(3)
+Second, each agent has limited battery budget. This battery
+is modeled as an upper limit B on the total distance it can
+travel over the mission horizon
+T
+X
+t=1
+d
+
+p(t−1)
+n
+, p(t)
+n
+
+≤B
+∀n ∈{1, . . . , N},
+(4)
+where d is the Euclidean distance between cells.
+B. Assumptions
+The formulation relies on five assumptions. First, the initial
+positions of the vehicles are known and all agents depart from
+navigable cells in V. Second, the occupancy map is known
+before the monitoring mission starts. Only the scalar field f
+is unknown. Third, the scalar field f is static over the mission
+duration. Fourth, localization is exact, and communication
+between agents is instantaneous and lossless, so all agents
+share a common model ˆf (t). Fifth, measurements start only
+when all vehicles have reached their target position. This
+excludes the transit phase, so results reflect the fleet with all
+vehicles in full operation.
+IV. METHODOLOGY
+Our approach, rather than seeking paths that explicitly
+minimize the reconstruction error of ˆf, adopts the predicted
+uncertainty σtotal as a proxy of that error. This predicted
+uncertainty is provided by each model alongside its prediction
+ˆf.
+We consider three deep learning models capable of quantify-
+ing predictive uncertainty: MC Dropout [5], Deep Ensembles
+[6], and EDL [7], and compare them against a baseline GP
+with an RBF kernel [4]. These models are combined with
+five planning policies: Value-Greedy, Uncertainty-Greedy, ϵ-
+Greedy, Receding Horizon (RH) Orienteering, and Monte
+Carlo Tree Search (MCTS).
+A. Uncertainty Decomposition
+The information gathered by vehicles is not perfect. On-
+board sensors are subject to measurement noise which intro-
+duces uncertainty into every observation, and the regions that
+have not been visited are only known through inference.
+Thus, the uncertainty associated with ˆf arises from two
+independent sources. Aleatoric uncertainty, σ2
+ale, reflects the
+noise inherent to the physical sensor and to unmodeled sub-
+grid variability. Epistemic uncertainty σ2
+epi reflects the model’s
+lack of knowledge due to limited observations. The predictive
+variance decomposes additively as
+σ2
+total(x) = σ2
+ale(x)
+| {z }
+irreducible
++ σ2
+epi(x)
+| {z }
+reducible
+.
+(5)
+B. Models for Scalar Field Reconstruction
+Since the map is a regular grid, the measurements can be
+encoded as a two-channel image X = [U, V ] ∈R2×H×W
+where U
+∈{0, 1}H×W indicates which cells have been
+visited, and V ∈RH×W is a value matrix holding the corre-
+sponding sensor readings at visited cells and zero elsewhere.
+Reconstruction becomes a completion from sparse pixels to
+a mean estimate ˆf (m)(x) and a log-variance log ˆσ2(m)
+ale (x).
+A U-Net [24] suits the task of reconstructing an oil spill. It
+learns typical spill shapes from simulation, infers their extent
+from a few transects, and preserves boundaries through skip
+connections, at a cost independent of the number of samples. A
+stationary GP instead assumes a single correlation length and
+smooths the boundaries. MC Dropout, Deep Ensembles and
+EDL share the same U-Net, so they differ only in how they
+estimate uncertainty. Figure 2 summarizes the shared backbone
+and the model-specific heads.
+Calibration training is carried out using the heteroscedastic
+negative log likelihood (Eq. (6)), which incentivizes accurate
+reconstruction and calibrated predictive variance. The log term
+penalizes overestimating σ2, while the squared residual avoids
+underestimating. Obstacles and shorelines are sorted out via
+a navigable waters mask Xnav. The loss is averaged over the
+navigable cells
+LNLL =
+1
+|Xnav|
+X
+x∈Xnav
+" f(x) −ˆf(x)
+2
+2ˆσ2
+ale(x)
++ 1
+2 log ˆσ2
+ale(x)
+#
+,
+(6)
+
+
+4
+enc
+dec
+bottleneck
+U-Net backbone
+X
+backbone
+ˆf (s)
+σ2,(s)
+ale
+MC Dropout
+dropout on
+S passes
+backbone
+ˆf (m)
+σ2,(m)
+ale
+Deep Ensemble
+M independent
+backbones
+backbone
+γ
+ν
+α
+β
+Evidential (EDL)
+single pass
+4 NIG heads
+Fig. 2. Uncertainty estimation methods compared in this work: MC Dropout,
+Deep Ensembles and EDL. All three share the same U-Net backbone (top);
+they differ only in how the backbone is used and in the output heads attached
+to it.
+1) Monte Carlo Dropout: MC Dropout [5] inserts dropout
+layers with rate p after each convolutional block. Dropout
+remains active at inference, and S stochastic forward passes
+yield a set of predictions { ˆf (s)}S
+s=1 interpreted as samples
+from an approximate posterior over network weights, from
+which epistemic uncertainty and the predictive mean are
+estimated as:
+ˆf(x) = 1
+S
+S
+X
+s=1
+ˆf (s)(x)
+ˆσ2
+ale(x) = 1
+S
+S
+X
+s=1
+ˆσ2(s)
+ale (x)
+(7)
+σ2
+epi(x) = 1
+S
+S
+X
+s=1
+
+ˆf (s)(x) −ˆf(x)
+2
+.
+(8)
+2) Deep Ensembles: Deep Ensembles [6] train M indepen-
+dent instances of the backbone, each with a different random
+initialization of their parameters and a different shuffling of the
+training data. Each instance includes an auxiliary log-variance
+head.
+ˆf(x) = 1
+M
+M
+X
+m=1
+ˆf (m)(x)
+ˆσ2
+ale(x) = 1
+M
+M
+X
+m=1
+ˆσ2(m)
+ale
+(x)
+(9)
+σ2
+epi(x) = 1
+M
+M
+X
+m=1
+
+ˆf (m)(x) −ˆf(x)
+2
+.
+(10)
+3) Evidential Deep Learning: EDL [7] places a Normal-
+Inverse-Gamma prior over the Gaussian likelihood, modifying
+the backbone to output four quantities (γ, ν, α, β) per spatial
+location, with constraints ν > 0, α > 1, β > 0 enforced
+through softplus activations. Both uncertainty components are
+available in closed form:
+ˆf(x) = γ,
+σ2
+epi(x) =
+β
+ν(α −1),
+σ2
+ale(x) =
+β
+α −1.
+(11)
+Training minimizes the negative log-likelihood of the ground
+truth under the Student-t distribution St
+
+γ, β
+να, 2α
+
+obtained
+by marginalizing the NIG prior over the variance
+LNIG = 1
+2 log π
+ν −α log Ω
+ α + 1
+2
+
+log
+ ν (f −γ)2 + Ω
+
++ log
+Γ(α)
+Γ
+ α + 1
+2
+,
+(12)
+with Ω= 2β(1 + ν) and f the ground-truth field, plus
+an evidence regularizer λ that penalizes high evidence on
+incorrect predictions
+LEDL =
+1
+|Xnav|
+X
+x∈X
+[LNIG(x) + λ |f(x) −γ(x)| (2ν(x) + α(x))] .
+(13)
+4) Gaussian Process Baseline: As a probabilistic baseline,
+we employ a GP [4] with composite kernel
+k(x, x′) = σ2
+f exp
+
+−∥x −x′∥2
+2ℓ2
+
++ σ2
+n δ(x, x′),
+(14)
+where the first term models the spatial correlation of the
+field and the second the homoscedastic measurement noise.
+At each time step t, the hyperparameters {σ2
+f, ℓ, σ2
+n} are
+optimized by maximizing the marginal log-likelihood (Type
+II) (Eq. (15)) of the sparse samples collected so far using
+an L-BFGS optimizer. Observations are standardized as ˜y =
+(y −¯y)/s where ¯y and s are the empirical mean and standard
+deviation of the measurements in D.
+log p(˜y | X, θ) = −1
+2 ˜y⊤K−1˜y −1
+2 log |K| −Nt·N
+2
+log 2π,
+(15)
+ˆf(x) = ¯y + s k(x)⊤K−1˜y,
+(16)
+σ2
+epi(x) = s2  k(x, x) −k(x)⊤K−1k(x)
+
+,
+(17)
+σ2
+ale = s2 σ2
+n.
+(18)
+where [K]ij
+=
+k(xi, xj) is the Gram matrix over
+the observed locations, with the noise term contributing
+only to its diagonal, k(x, x) = σ2
+f + σ2
+n, and k(x) =
+[k(x, x1), . . . , k(x, xNt)]⊤is the cross-covariance between a
+query point and the observations, from which the noise term
+is excluded. The posterior variance (17) is used as epistemic
+uncertainty: it contracts at sampled locations, where it is
+bounded below by the noise floor s2σ2
+n, and recovers the prior
+variance s2(σ2
+f + σ2
+n) far from them. The noise variance (18)
+provides a spatially uniform aleatoric estimate.
+C. Path Planning Algorithms
+All planners described in this paper operate inside a com-
+mon receding-horizon loop planning strategy in which, at
+decision step t, a trajectory is optimized over a finite look-
+ahead horizon TH, but only the first action is executed before
+the problem is solved again with updated information. At
+decision step t, m is evaluated on Dt obtaining ˆσ2
+t . The planner
+uses this information, together with the remaining budget and
+proposes a candidate trajectory for the next TH steps. Then,
+the vehicles move, measure, the data is updated to Dt+1,
+
+
+5
+and a new receding-horizon loop starts. As a result, every
+decision is based on the most recent observations, and the
+executed path adapts continuously instead of committing to a
+plan computed from the initial state. All planners described in
+this paper receive identical X inputs and have the same re-
+planning frequency, they differ only in how they compute the
+proposed trajectory, which allows a direct comparison between
+optimization strategies. The uncertainty map of the unobserved
+cells is normalized to [0, 1] by min-max scaling. The planners
+are therefore invariant to the scale of the uncertainty and
+respond only to where it is high relative to the rest of the
+map.
+The planning problem is defined over the joint action space
+of the fleet. Optimizing the joint action a = (a1, . . . , aN)
+is infeasible, as the joint action space grows O(|An|N),
+while optimizing each an independently ignores the coupling
+between vehicles and leads to redundant measurements [25].
+Following the principle of prioritized sequential planning [26],
+a simulated precedence mechanism is adopted: vehicles decide
+in a fixed priority order, and vehicle n best-responds to the
+actions already committed by its predecessors,
+a∗
+n = arg max
+an∈An Jn
+
+an | D, U (n)
+, U (n) = U∪{a∗
+1, . . . , a∗
+n−1},
+(19)
+where Jn is the utility of the planner and U (n) treats the targets
+of the predecessors as already visited. The cost thus reduces
+to O(N|An|), and the fleet spreads without any explicit inter-
+vehicle distance constraint. In Fig. 3, a visual summary of the
+following planners can be seen.
+1) Greedy planners: Three greedy variant policies are con-
+sidered in this paper. Greedy planners select the next waypoint
+pt+1
+n
+of each vehicle by maximizing a scalar acquisition
+function over the set of reachable, unvisited cells, without
+look-ahead
+Ct
+n =
+
+x ∈X : ∥x−pt
+n∥2 ≤r, x /∈N(Xk), x̸ = wt+1
+j
+∀j < n
+	
+,
+(20)
+where Xk is the set of visited cells, N(·) adds their 8-
+neighbors, and r = 30 cells. The next position is selected
+with
+pt+1
+n
+= arg max
+x∈Ctn
+a(x),
+(21)
+where a(x) is the acquisition function. The Uncertainty-
+Greedy planner sets a(x) = σ2
+total(x) leading vehicles towards
+the least known location, aiming to reduce uncertainty. The
+Value-Greedy planner sets a(x) = ˆf(x) · σtotal(x), leading
+the vehicles towards areas with predicted field value and
+high uncertainty, serving an exploitation objective that tracks
+the core of the phenomenon. The ϵ-Greedy planner follows
+a(x) = ˆf(x) with probability ϵ and takes random actions
+with a probability 1 −ϵ, balancing exploitation of the spill
+and exploration.
+The greedy variants are myopic but computationally negligi-
+ble. Each observation reduces the uncertainty that subsequent
+measurements can eliminate, being a strong heuristic.
+2) Monte Carlo tree search:
+MCTS [27] replaces the
+myopic greedy criterion with a multi-step look-ahead built
+through a stochastic tree expansion. At each planning invo-
+cation, a search tree is rooted at the current state (xt) and
+the four standard phases are iterated: selection via the upper
+confidence bounds criterion [28], expansion of an unvisited
+child, rollout under the Uncertainty-Greedy heuristic, and
+backpropagation of the cumulative uncertainty collected along
+the simulated path. After a fixed budget of IMCTS iterations,
+the fleet commits to the first action of the highest value branch,
+consistent with the receding-horizon loop.
+To avoid the combinatorial growth of the action space, the
+fleet decisions are sequentialized. Each tree level corresponds
+to the action of a single agent, so a joint fleet action spans
+N consecutive levels. The order in which agents choose is set
+by the local uncertainty around each vehicle, thus making the
+most informative decisions near the root.
+Additionally, an uncertainty-adaptive branching strategy has
+been taken, where the neighborhood radius r(x) from which
+the children of a node at location x are sampled is made
+inversely proportional to the local uncertainty
+r(x) = min
+rmax −rmin
+ˆσepi(x) + ϵr
++ rmin, rmax
+
+.
+(22)
+where ϵr > 0 ensures numerical stability and rmin, rmax are
+predefined bounds. Search resolution is thus allocated by the
+same signal that defines the objective without enlarging the
+branching factor.
+3) Receding Horizon Orienteering: RH Orienteering for-
+mulation treats planning as a combinatorial optimization prob-
+lem [29]. Candidate waypoints are sampled on a regular sub-
+grid of the map, and the planner selects an ordered subset that
+maximizes total reward while respecting the budget constraints
+on trajectory cost. The reward of traversing an edge is defined
+as the sum of uncertainty values over the pixels of the
+connecting segment, and the cost as the Euclidean distance
+between waypoints. Defining reward along edges rather than
+at cells credits the information gathered in transit, and lets
+the planner reason about the collective value of a sequence of
+waypoints instead of committing one step at a time.
+The problem is solved with a two-phase metaheuristic.
+First, a multi-start greedy construction generates a diverse set
+of initial paths according to reward-to-cost efficiency under
+random orderings of the candidate list. Second, a hill-climbing
+local search refines the best solution by alternating between
+removal of interior waypoints, which frees the budget, and
+insertion of unvisited candidates whenever they increase total
+reward within the budget, until no single move improves it.
+V. EXPERIMENTAL RESULTS
+We design the experiments to answer the question of
+Section II in four steps. First, we measure the accuracy and
+calibration of each model on held-out spills observed as in
+training (Sec. V-B). Second, we close the loop: we cross the
+four models with the five planners and measure the calibration,
+the reconstruction error and the spill IoU at the end of each
+mission (Secs. V-C-V-D). Third, we separate the two roles of
+
+
+6
+(a)
+(b)
+(c)
+(d)
+low
+high
+true spill boundary
+past track
+vehicle
+executed action
+planned steps
+MCTS rollout
+Fig. 3. Summary of the four planning strategies discussed: (a) Value-greedy planner, (b) Uncertainty-greedy planner, (c) R-H Orienteering, and (d) MCTS
+with uncertainty-adaptive branching.
+the model. We follow the error along the mission and under
+smaller budgets (Sec. V-E), and we reconstruct every fleet’s
+observations with every model, which isolates the quality
+of the samples from that of the reconstructor (Sec. V-F).
+Fourth, we test robustness: we compare each model on its own
+fleet’s data with the same samples placed on unrelated spills
+(Sec. V-G). Finally, we study the real-time constraints of every
+model and path planner subjected to a real fleet movement
+capacity. (Sec. V-H).
+A. Experimental setup
+We simulate 2000 spills on a 100×100 grid. Ground truths
+come from a Lagrangian particle model where particles are
+released at a random source cell and displaced by turbulent
+diffusion, a uniform wind drift and a divergence-free tidal
+current. The ground truth of each cell is normalized to [0, 1],
+where 0 is clean water and 1 a cell fully covered by oil.
+Each training sample observes the spill with a random planner,
+creating a dataset split of 1600 for training and 400 for testing.
+Later on, we evaluate the 20 model-planner pairs online on
+the same 60 spills with a budget of 300, and 50, 100 and
+150 on 30 further spills. Training and evaluation splits differ
+on seed and spill conditions. The measurements gathered
+by vehicles present noise following a normal distribution
+εi ∼N(0, 0.012).
+We tuned the three deep models with Optuna [30] under the
+same protocol and architecture (50 epochs with batch size 16
+and Adam). The objective is the mean negative log-likelihood
+on the unobserved cells of 320 validation spills held out from
+the 1600 training spills, using the likelihood each model is
+trained with: the Gaussian NLL with σtotal for MC Dropout
+(p = 0.2 and S = 30) and Deep Ensembles (M = 5), and the
+Normal-Inverse-Gamma NLL for EDL (with λ = 0 at a first
+hyperparameter optimization, and a second round for λ = 1.1·
+10−4 is itself tuned). Every method received the same budget
+of 50 trials (TPE sampler with median pruning). The budget
+is equal in trials but not in compute, because each ensemble
+trial trains all its members (1.9 GPU-hours against 0.4-0.7 for
+the other methods). The GP has no tuning stage: it fits its
+kernel hyperparameters by maximum marginal likelihood at
+every step.
+The greedy planners choose among the cells within a
+radius of 30; ε decays from 0.1 to 0.01 over 100 steps; RH
+Orienteering plans paths of up to 30 cells; and MCTS uses a
+depth of 50 with 500 iterations. At the end of each mission
+we measure the RMSE on the set Xu of unobserved cells
+and the IoU between the true and predicted spill masks, both
+thresholded at τ = 0.05:
+RMSE =
+s
+1
+|Xu|
+X
+x∈Xu
+ f(x) −ˆf(x)
+2,
+IoU = | ˆS ∩S|
+| ˆS ∪S|
+.
+(23)
+We run the experiments on a server with Ubuntu 22.04.4 LTS,
+two Intel Xeon Gold 5220R CPUs at 2.20 GHz, 192 GB of
+RAM, and two GPUs (Nvidia RTX A6000 48 GB and RTX
+3090 24 GB).
+B. Offline results
+Before closing the loop, we evaluate each model on the 400
+held-out spills, observed as in training along random paths
+(ranging 1.2-5% coverage). Every model improves with more
+visited cells. EDL is the most accurate and the best calibrated
+model, and GP the least accurate, with the largest calibration
+deviation (Table I; the deviation is defined in Sec. V-C).
+Between them, Deep Ensembles are more accurate than MC
+Dropout (RMSE 0.084 against 0.100) and similarly calibrated.
+Deep Ensembles also become better calibrated with more
+samples.
+C. Uncertainty calibration
+We characterize the uncertainty of each model with two
+measures. The uncertainty calibration error (UCE) [31] com-
+pares the magnitude of the predicted variance with the squared
+
+
+7
+TABLE I
+OFFLINE RESULTS ON THE 400 TEST SPILLS (MEAN OVER SPILLS),
+OBSERVED ALONG RANDOM PATHS AS IN TRAINING. ALL METRICS ON
+THE UNOBSERVED NAVIGABLE CELLS WITH σ = σtotal. CAL.: MEAN
+DEVIATION OF THE CALIBRATION CURVE FROM THE DIAGONAL
+(SEC. V-C). UCE SCALED BY 103. BEST RESULT IN BOLD.
+Model
+RMSE↓IoU↑
+NLL↓
+UCE↓Cal.↓
+¯σ
+EDL
+0.036
+0.88
+−3.16
+1.85
+0.011 0.027
+Deep Ensembles 0.084
+0.61
+−2.53
+8.13
+0.084 0.080
+MC Dropout
+0.100
+0.57
+−2.08
+11.56
+0.081 0.101
+GP
+0.118
+0.38
+8.41
+11.33
+0.129 0.074
+TABLE II
+UCE PER PLANNER AND MODEL AT THE END OF THE MISSION, REPORTED
+AS MEAN (STD) OVER 60 MAPS. ALL VALUES ARE SCALED BY 103;
+LOWER IS BETTER. BEST RESULT PER PLANNER IN BOLD.
+Planner
+GP
+MC Drop.
+Deep Ens.
+EDL
+Value Greedy
+7.2 (6.3)
+9.3 (4.2)
+24.0 (14.8) 0.7 (0.3)
+Uncertainty-Greedy
+4.0 (4.1)
+11.4 (3.7)
+23.3 (15.6) 0.8 (0.7)
+ε-Greedy
+5.6 (4.8)
+12.4 (3.8)
+15.9 (11.9) 0.9 (0.2)
+RH Orienteering
+1.9 (2.5)
+10.7 (4.1)
+31.6 (19.7) 0.8 (0.3)
+MCTS
+5.3 (16.2)
+11.5 (4.0)
+71.5 (48.4) 0.7 (0.2)
+error. The cells of Xu are grouped into Nb = 10 equal-width
+bins Ub of σ2, and
+UCE =
+Nb
+X
+b=1
+|Ub|
+|Xu|
+ σ2b −e2b
+,
+(24)
+where σ2b and e2b are the mean predicted variance and the
+mean squared error (f(x) −ˆf(x))2 of the cells in Ub. We
+compute it at the end of each mission with σ = σtotal.
+The calibration curves of Fig. 4 instead normalize σ and
+|f(x) −ˆf(x)| per prediction group the cells into deciles of
+˜σ, and plot the mean normalized error of each decile. Their
+mean distance to the diagonal (calibration deviation) measures
+whether σ ranks the error, regardless of its scale.
+The two measures answer different questions. EDL is the
+best calibrated model on both, under every planner: its UCE
+(0.7-0.9 · 10−3, Table II) is 2.5 to 100 times lower than that
+of the other models, and its curves deviate from the diagonal
+by 0.011-0.020. The Deep Ensembles have the highest UCE
+under every planner (15.9-71.5 · 10−3, highest with MCTS),
+although their curves stay close to the diagonal (0.031-0.067):
+their σ ranks the error, but its magnitude does not match it. The
+GP shows the opposite pattern. Its UCE is moderate (1.9-7.2·
+10−3), because its large σ matches its large error on average,
+but its curves deviate most under every planner (0.089-0.161),
+so its σ does not locate the error. MC Dropout is intermediate
+on both (UCE 9.3-12.4 · 10−3, deviation 0.049-0.087).
+Regarding EDL, Eq. (11) implies that both uncertainty terms
+differ by a per-location factor, σ2
+epi = σ2
+ale/ν, which questions
+the reliability of σepi as a posterior variance. However, this
+does not prevent the EDL uncertainty from being a useful
+acquisition signal.
+D. Reconstruction and planning
+For the deep models, the reconstruction model, not the
+planner, determines the outcome (Figs. 5-6). Across the three
+0
+0.5
+1
+GP
+MC Dropout
+0
+0.5
+1
+0
+0.5
+1
+Ensemble
+0
+0.5
+1
+EDL
+Normalized uncertainty ̃σ(x)
+Normalized error |f(x)−̂f(x)|
+Ideal (y = x)
+ε-greedy
+RH Orienteering
+Value Greedy
+MCTS
+Uncertainty Greedy
+Overconfident
+(error > σ)
+Underconfident
+(error < σ)
+Overconfident
+(error > σ)
+Underconfident
+(error < σ)
+Overconfident
+(error > σ)
+Underconfident
+(error < σ)
+Overconfident
+(error > σ)
+Underconfident
+(error < σ)
+Fig. 4.
+Calibration of the uncertainty estimates per model, one line per
+planner. For each prediction, σtotal and the absolute error |f(x) −ˆf(x)| on
+the unobserved cells are min-max normalized; cells are grouped into deciles
+of ˜σ, and each point is the mean normalized error of a decile. Points on
+the diagonal indicate perfect calibration; above it the model is overconfident,
+below it underconfident.
+deep models, five planners and 60 maps, the model explains
+80.2% of the variance of the log final RMSE and 45.4% of that
+of the IoU; the planner explains 1.1% and 5.4%. With EDL the
+five planners end between 0.018 and 0.023 of median RMSE,
+while for a fixed planner the median RMSE spans 0.018 to
+0.13 across the deep models. No planner is best in RMSE for
+every model: Value-Greedy is best with EDL, RH Orienteering
+with MC Dropout and the GP, and ε-Greedy with the Deep
+Ensembles, for which MCTS is the worst.
+The GP depends much more on the planner. With RH
+Orienteering and MCTS it reaches a median RMSE of 0.041
+and 0.047 and an IoU of 0.85 and 0.84, more accurate than MC
+Dropout and the Deep Ensembles with any planner, though
+still twice the error of EDL. With the greedy planners and
+ε-Greedy its median RMSE is 0.077-0.098. Including the GP,
+the model explains 69.0% of the variance of the log RMSE,
+the planner 1.9% and their interaction 6.0%.
+In IoU, MCTS and RH Orienteering delineate the spill better
+than both greedy planners with every model. The one excep-
+tion is MCTS against Value-Greedy with MC Dropout. The
+two look-ahead planners do not differ significantly with any
+model. ε-Greedy matches them with EDL and MC Dropout
+and falls below them with the Deep Ensembles and the GP.
+MCTS, RH Orienteering and ε-Greedy also observe more cells
+(840-1030 against 640-860 for the greedy planners), which
+suggests that coverage drives spill delineation.
+
+
+8
+GP
+MC Dropout
+Ensemble
+EDL
+10−2
+10−1
+RMSE
+ε-greedy
+RH Orienteering
+Value Greedy
+MCTS
+Uncertainty Greedy
+Fig. 5. RMSE on the unobserved navigable cells at the end of each episode,
+per model and planner (log scale); 60 maps per model and planner.
+GP
+MC Dropout
+Ensemble
+EDL
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+IoU
+ε-greedy
+RH Orienteering
+Value Greedy
+MCTS
+Uncertainty Greedy
+Fig. 6. IoU between the reconstructed and the true spill regions (τ = 0.05)
+over the navigable cells at the end of each episode, per model and planner;
+60 maps per model and planner.
+These end-to-end comparisons change two things at once:
+the paths followed by the fleet and the model that reconstructs
+the field from the samples. The next three subsections separate
+both effects and explain the failure of the Deep Ensembles.
+E. Mission evolution and budget
+EDL reaches its final accuracy early in the mission and with
+small budgets. We align each MCTS episode on the fraction
+of budget consumed by the agent that has travelled furthest
+(Fig. 7). EDL reaches an RMSE of 0.029 at 20% of the
+budget, already below the lowest value that any other model
+reaches during the mission (GP 0.054, MC Dropout 0.067,
+Deep Ensembles 0.074). The error of the Deep Ensembles is
+lowest at 20% of the budget and then rises to 0.135 at the
+end. Reconstructed by EDL, the observations of the Deep-
+Ensemble fleet keep improving until the end (0.020), so the
+degradation lies in the ensemble’s reconstruction, not in the
+paths.
+With 50 cells per vehicle, EDL reaches an RMSE of 0.031,
+lower than MC Dropout (0.081) and the Deep Ensembles
+(0.122) with 150 cells on the same maps (Table III). The error
+of the Deep Ensembles grows with the budget, consistently
+with their degradation along the mission. The GP, in contrast,
+keeps improving until the end. Its error falls along the mission
+(from 0.136 at 10% of the budget to 0.054) and with the budget
+0%
+20%
+40%
+60%
+80%
+100%
+Budget consumed
+0.000
+0.025
+0.050
+0.075
+0.100
+0.125
+0.150
+RMSE (unobserved cells)
+GP
+MC Dropout
+Ensemble
+EDL
+Fig. 7. RMSE on the unobserved navigable cells along the mission, MCTS
+with budget 300, mean over 60 maps; each model reconstructs the observations
+of its own fleet. Dotted line: 20% of the budget.
+TABLE III
+MCTS WITH EACH MODEL AT THE END OF THE MISSION, MEAN OVER
+MAPS (BUDGETS 50-150: MAPS 60-89; BUDGET 300: MAPS 0-59).
+RMSE
+IoU
+B
+EDL MCD
+DE
+GP
+EDL MCD
+DE
+GP
+50
+0.031 0.102 0.083 0.123 0.88
+0.52
+0.58 0.35
+100 0.024 0.086 0.097 0.110 0.93
+0.58
+0.69 0.41
+150 0.023 0.081 0.122 0.085 0.92
+0.60
+0.77 0.55
+300 0.020 0.067 0.135 0.054 0.93
+0.70
+0.88 0.78
+(0.123 with 50 cells, 0.085 with 150), and its IoU rises from
+0.23 to 0.78. It remains limited by its reconstruction, since
+EDL reconstructs the same observations with an RMSE of
+0.024. Its paths are also less informative (Sec. V-F).
+F. Guidance versus reconstruction
+With the same reconstruction model, the paths guided by the
+three deep models are comparably informative. To isolate the
+paths, we reconstruct the observations collected by each fleet
+with every model, so that differences for a fixed reconstructor
+come only from where the fleet sampled. With MCTS at
+budget 150, EDL reconstructs the data of the EDL-, MC
+Dropout- and Deep-Ensemble-guided fleets with an RMSE of
+0.0228, 0.0252 and 0.0237, whereas reconstructing the same
+EDL-guided data with MC Dropout or the Deep Ensembles
+gives 0.0719 and 0.1261. Changing the paths changes the
+RMSE by a few percent; changing the reconstruction model
+for the same samples changes it by a factor of 3.2 to 5.5.
+The same holds at budget 300, where the three deep fleets
+reconstructed by EDL reach 0.0196, 0.0203 and 0.0200.
+We tested, before running these experiments, whether EDL-
+guided paths yield a lower final RMSE than the paths guided
+by each other deep model when all are reconstructed by
+EDL. Only the comparison with MC Dropout at budget 150
+is significant (EDL-guided paths 7.0% lower in median). In
+the other five comparisons the median difference lies between
+0.6% and 3.7%. The outcome is the same with the RMSE
+over the whole grid, as originally specified. The fleets visit
+largely different cells, with an overlap of the visited cells of
+0.18-0.20 (Jaccard), yet collect equally informative samples.
+
+
+9
+TABLE IV
+RMSE ON THE UNOBSERVED NAVIGABLE CELLS AT THE END OF THE
+MISSION WHEN EVERY FLEET’S OBSERVATIONS ARE RECONSTRUCTED BY
+EDL; BUDGET 300, MEAN OVER 60 MAPS.
+Fleet guided by
+Planner
+EDL
+Deep Ens. MC Drop.
+GP
+MCTS
+0.0196
+0.0200
+0.0203
+0.0240
+RH Orienteering
+0.0190
+0.0192
+0.0196
+0.0229
+Uncertainty-Greedy 0.0235
+0.0292
+0.0262
+0.0260
+Value-Greedy
+0.0184
+0.0251
+0.0258
+0.0220
+ε-Greedy
+0.0220
+0.0233
+0.0228
+0.0237
+Because the field is spatially smooth, many different paths are
+close to optimal.
+The same analysis on all five planners at budget 300 shows
+that guidance matters only for greedy planners (Table IV).
+Reconstructed by EDL, the guiding model explains 3.9% of
+the variance of the final error of the deep fleets, against
+80.2% when each model reconstructs its own data. With
+Uncertainty-Greedy and Value-Greedy, the data guided by the
+Deep Ensembles or MC Dropout are reconstructed with an
+11-37% higher median error than the EDL-guided data. With
+MCTS, RH Orienteering and ε-Greedy, the three deep models
+guide equally well (differences ≤3%, not significant). ε-
+Greedy, which does not use σ, acts as a control. Look-ahead
+planners therefore absorb differences in the quality of the
+guiding uncertainty that greedy planners pass on to the data.
+A GP guides worse with every planner that uses σ. We fixed
+this test before running the experiments. Reconstructed by
+EDL, the data of GP-guided fleets have a higher final RMSE
+than those of EDL-guided fleets with MCTS (11% worse),
+RH Orienteering (18%), Uncertainty-Greedy (23%) and Value-
+Greedy (11%) at budget 300 and with MCTS at budgets 50,
+100 and 150 (25%, 21%, 19%). GP-guided fleets observe as
+many cells or more, but only 24-52% of them on the spill,
+against 55-83% under EDL. The GP variance depends more
+significantly on where the samples are, not on their values, so
+it spreads the fleet over unvisited water instead of the spill.
+With ε-Greedy the gap shrinks to 5%.
+G. Closed-loop distribution shift
+Uncertainty-guided sampling drives the observations away
+from the training distribution, and the Deep Ensembles fail
+under that shift. In the training set each sample has 82-570
+observed cells, of which a median 22% lie on the spill (ground
+truth above 0.05; 95th percentile 62%). At the end of the
+mission every fleet observes 640-1030 cells. The fleets guided
+by the deep models place 49-82% of them on the spill, against
+30-32% with ε-Greedy and 24-49% for the GP-guided fleets,
+which place fewer than the deep-guided fleets with every
+planner that uses σ.
+The concentration, not the amount of data, drives the failure.
+Within each map and at a fixed number of observed cells,
+the error of the Deep Ensembles on the unobserved cells
+grows with the fraction of observations on the spill and not
+with the number of cells. Their error on the cells already
+TABLE V
+MASK TRANSPLANT (BUDGET 300, 60 MAPS): EACH FLEET’S
+OBSERVATION MASK APPLIED TO ITS OWN SPILL AND TO ANOTHER MAP.
+EXCESS ERROR: RMSE OF THE DEEP ENSEMBLES MINUS RMSE OF EDL
+ON THE UNOBSERVED CELLS (MEAN OVER MAPS); p: WILCOXON PAIRED
+BY MAP.
+Fleet
+On spill
+Excess error
+p
+own →other
+own →other
+EDL-guided MCTS
+0.54 →0.34
+0.113 →0.068 3 · 10−6
+DE-guided MCTS
+0.56 →0.41
+0.116 →0.064 9 · 10−6
+EDL-guided Value-Gr.
+0.82 →0.41
+0.099 →0.061 8 · 10−8
+MCD-guided RH Orient.
+0.65 →0.44
+0.062 →0.045
+0.008
+GP-guided MCTS
+0.24 →0.24
+0.042 →0.045
+0.57
+ε-Greedy, deep
+∼0.30 →∼0.27
+unchanged
+0.17-0.96
+observed grows much more, up to 0.45-0.54 with Value-
+Greedy, while their mean uncertainty falls as observations
+accumulate. EDL improves with more cells and is not harmed
+by the concentration.
+To isolate the concentration, we apply each fleet’s obser-
+vation mask, with the same paths and the same cells, to the
+ground truth of another map, which lowers its overlap with the
+spill (Table V). The excess error of the Deep Ensembles over
+EDL falls significantly (the exception is the Deep-Ensemble-
+guided Uncertainty-Greedy fleet). It also falls for the GP-
+guided Value-Greedy fleet, the only GP-guided fleet whose
+overlap with the spill drops (0.49 to 0.33). It does not change
+for ε-Greedy or for the other GP-guided fleets, whose overlap
+barely changes. This explains why MCTS is the worst planner
+with the Deep Ensembles. Guided by a deep model, MCTS
+places about half of its observations on the spill; guided by the
+GP it places 24%, as many as it would place on an unrelated
+spill, and the ensemble then reconstructs its data much better
+(RMSE 0.066, against 0.107-0.136 for the deep-guided MCTS
+fleets). An information model for uncertainty-aware IPP must
+therefore be robust to the observations its own planner collects:
+EDL is, and the Deep Ensembles are not.
+H. Computation time
+The GP needs seconds per step and the deep models
+milliseconds. Over the missions, the GP takes 2.1 s per step
+on average with MCTS and 2.8-4.3 s with the other planners.
+To compare the models on equal inputs, we pass the same
+120 logged observation sets through each model, sequentially
+in a single process (Table VI). The cost of the GP grows with
+the number of observed cells, from 0.12 s with fewer than 100
+cells to 10.8 s with 800-1100, whereas the deep models run at
+a constant cost. At the median, EDL is about 700 times faster
+than the GP, 4 times faster than the Deep Ensembles and 35
+times faster than MC Dropout. Regarding planners, the greedy
+variants run in under 2 ms, while RH Orienteering (1.3 s) and
+MCTS (2.5 s) remain compatible with ASV operation.
+Training is a one-off, offline cost. With 50 epochs on the
+1600 training spills, EDL and MC Dropout train in 1.7 min
+each on one RTX 3090, and the Deep Ensembles in 8.0 min,
+since they train five networks. The GP has no training stage,
+but it pays an equivalent cost online: it refits its kernel
+hyperparameters at every step of every mission.
+
+
+10
+TABLE VI
+PREDICTION TIME PER STEP ON THE SAME 120 OBSERVATION SETS (DEEP
+MODELS ON GPU, GP ON CPU) AND TRAINING TIME (50 EPOCHS, 1600
+SPILLS, RTX 3090).
+Model
+Mean (ms)
+Median (ms)
+Train (min)
+EDL
+4.4
+3.9
+1.7
+Deep Ensembles
+18.5
+16.2
+8.0
+MC Dropout
+136.3
+137.3
+1.7
+GP
+4215
+2851
+–
+VI. CONCLUSION
+This paper studied how the uncertainty estimates of deep
+reconstruction models condition IPP for a fleet of ASVs
+monitoring an oil spill. MC Dropout, Deep Ensembles and
+EDL were used as uncertainty quantification paradigms and
+compared against a GP in closed loop with five planners.
+Within the simulated conditions evaluated, EDL was the
+best model: the most accurate and the best at delineating the
+spill under every planner, the best calibrated in both UCE and
+calibration curves, and the fastest at inference. It reached an
+RMSE of 0.029 within the first 20% of the budget, below the
+lowest error that any other model reached during the mission,
+and with 50 cells per vehicle it outperformed MC Dropout and
+Deep Ensembles with 150. Among the deep models, the choice
+of model explained 80% of the variance of the final error and
+the planner about 1%. No planner was best in RMSE for every
+model, while MCTS and RH Orienteering delineated the spill
+better than the greedy planners. Uncertainty-guided sampling
+concentrated the observations on the spill, beyond the training
+distribution; the Deep Ensembles failed under this shift and
+became more confident as their error grew, while EDL did
+not. The GP was the least accurate model, and its uncertainty
+located its error worst.
+The planners used here normalize the uncertainty map and
+therefore only exploit where the uncertainty is high, not how
+large it is. Future work will study planners that treat budget
+and uncertainty as a multi-objective problem and use the
+calibrated magnitude of the uncertainty, for instance to stop
+sampling a region once its expected error is low enough or
+to allocate the remaining budget among agents. We will also
+consider dynamic scenarios in which the pollutant evolves
+as agents explore, fleets of different size, and vehicles with
+heterogeneous sensors, communication constraints and field
+validation.
+REFERENCES
+[1] United Nations Statistics Division, “Global indicator framework for
+the sustainable development goals and targets of the 2030 agenda
+for sustainable development,” 2019, accessed: 2026-05-11. [Online].
+Available: https://unstats.un.org/sdgs/indicators/indicators-list/
+[2] M. Popovi´c, J. Ott, J. R¨uckin, and M. J. Kochenderfer, “Learning-
+based methods for adaptive informative path planning,” Robotics and
+Autonomous Systems, vol. 179, p. 104727, 2024.
+[3] W. Chen, R. Khardon, and L. Liu, “AK: Attentive kernel for information
+gathering,” 2022. [Online]. Available: https://arxiv.org/abs/2205.06426
+[4] C. E. Rasmussen and C. K. I. Williams, Gaussian Processes for Machine
+Learning.
+The MIT Press, 11 2005.
+[5] Y. Gal and Z. Ghahramani, “Dropout as a Bayesian approximation:
+Representing model uncertainty in deep learning,” in Proceedings of The
+33rd International Conference on Machine Learning, ser. Proceedings
+of Machine Learning Research, vol. 48.
+New York, New York, USA:
+PMLR, 20–22 Jun 2016, pp. 1050–1059.
+[6] B. Lakshminarayanan, A. Pritzel, and C. Blundell, “Simple and scalable
+predictive uncertainty estimation using deep ensembles,” in Advances in
+Neural Information Processing Systems, vol. 30.
+Curran Associates,
+Inc., 2017.
+[7] A. Amini, W. Schwarting, A. Soleimany, and D. Rus, “Deep evidential
+regression,” in Advances in Neural Information Processing Systems,
+vol. 33.
+Curran Associates, Inc., 2020, pp. 14 927–14 937.
+[8] F. P. Samaniego, D. G. Reina, S. L. T. Mar´ın, M. Arzamendia, and
+D. O. Gregor, “A Bayesian optimization approach for water resources
+monitoring through an autonomous surface vehicle: The ypacarai lake
+case study,” IEEE Access, vol. 9, pp. 9163–9179, 2021.
+[9] A. M. Barrionuevo, S. Yanes Luis, D. Guti´errez Reina, and S. L.
+Toral Mar´ın, “Informative deep reinforcement path planning for hetero-
+geneous autonomous surface vehicles in large water resources,” IEEE
+Access, vol. 12, pp. 71 835–71 852, 2024.
+[10] M. Titsias, “Variational learning of inducing variables in sparse
+Gaussian processes,” in Proceedings of the Twelfth International
+Conference on Artificial Intelligence and Statistics, ser. Proceedings of
+Machine Learning Research, vol. 5.
+Hilton Clearwater Beach Resort,
+Clearwater Beach, Florida USA: PMLR, 16–18 Apr 2009, pp. 567–574.
+[Online]. Available: https://proceedings.mlr.press/v5/titsias09a.html
+[11] K.-C. Ma, L. Liu, and G. S. Sukhatme, “Informative planning and online
+learning with sparse Gaussian processes,” in 2017 IEEE International
+Conference on Robotics and Automation (ICRA), 2017, pp. 4292–4298.
+[12] K. Jakkala and S. Akella, “Multi-robot informative path planning from
+regression with sparse Gaussian processes,” in 2024 IEEE International
+Conference on Robotics and Automation (ICRA), 2024, pp. 12 382–
+12 388.
+[13] D. Nguyen-Tuong, J. Peters, and M. Seeger, “Local Gaussian process
+regression for real time online model learning,” in Advances in Neural
+Information Processing Systems, vol. 21. Curran Associates, Inc., 2008.
+[14] C. Paciorek and M. Schervish, “Nonstationary covariance functions
+for Gaussian process regression,” in Advances in Neural Information
+Processing Systems, vol. 16.
+MIT Press, 2003.
+[15] K. Fukami, R. Maulik, N. Ramachandra, K. Fukagata, and K. Taira,
+“Global
+field
+reconstruction
+from
+sparse
+sensors
+with
+Voronoi
+tessellation-assisted deep learning,” Nature Machine Intelligence, vol. 3,
+no. 11, pp. 945–951, Nov. 2021.
+[16] A. Casado-P´erez, S. Yanes, S. L. Toral, M. Perales-Esteve, and
+D. Guti´errez-Reina, “Variational autoencoder for the prediction of oil
+contamination temporal evolution in water environments,” Sensors,
+vol. 25, no. 6, 2025, doi: 10.3390/s25061654.
+[17] A. Kendall and Y. Gal, “What uncertainties do we need in Bayesian
+deep learning for computer vision?” in Advances in Neural Information
+Processing Systems, vol. 30.
+Curran Associates, Inc., 2017.
+[18] Y. Ovadia, E. Fertig, J. Ren, Z. Nado, D. Sculley, S. Nowozin, J. Dillon,
+B. Lakshminarayanan, and J. Snoek, “Can you trust your model’s
+uncertainty? Evaluating predictive uncertainty under dataset shift,” in
+Advances in Neural Information Processing Systems, vol. 32.
+Curran
+Associates, Inc., 2019.
+[19] A. P. Soleimany, A. Amini, S. Goldman, D. Rus, S. N. Bhatia, and
+C. W. Coley, “Evidential deep learning for guided molecular property
+prediction and discovery,” ACS central science, vol. 7, no. 8, p. 1356,
+2021.
+[20] N. Meinert, J. Gawlikowski, and A. Lavin, “The unreasonable effec-
+tiveness of deep evidential regression,” in Proceedings of the AAAI
+Conference on Artificial Intelligence, vol. 37, no. 8, 2023, pp. 9134–
+9142.
+[21] M.-H. Laves, S. Ihler, J. F. Fast, L. A. Kahrs, and T. Ortmaier,
+“Well-calibrated regression uncertainty in medical imaging with deep
+learning,” in Proceedings of the Third Conference on Medical Imaging
+with Deep Learning, ser. Proceedings of Machine Learning Research,
+vol. 121.
+PMLR, 06–08 Jul 2020, pp. 393–412. [Online]. Available:
+https://proceedings.mlr.press/v121/laves20a.html
+[22] J. R¨uckin, F. Magistri, C. Stachniss, and M. Popovi´c, “An informative
+path planning framework for active learning in UAV-based semantic
+mapping,” IEEE Transactions on Robotics, vol. 39, no. 6, pp. 4279–
+4296, 2023.
+[23] S. Kemna, J. G. Rogers, C. Nieto-Granda, S. Young, and G. S.
+Sukhatme, “Multi-robot coordination through dynamic voronoi parti-
+tioning for informative adaptive sampling in communication-constrained
+
+
+11
+environments,” in 2017 IEEE International Conference on Robotics and
+Automation (ICRA), 2017, pp. 2124–2130.
+[24] O. Ronneberger, P. Fischer, and T. Brox, “U-Net: Convolutional net-
+works for biomedical image segmentation,” in Medical Image Com-
+puting and Computer-Assisted Intervention – MICCAI 2015.
+Cham:
+Springer International Publishing, 2015, pp. 234–241.
+[25] C. Claus and C. Boutilier, “The dynamics of reinforcement learning in
+cooperative multiagent systems,” AAAI/IAAI, vol. 1998, no. 746-752,
+p. 2, 1998.
+[26] M. ˇC´ap, P. Nov´ak, A. Kleiner, and M. Seleck´y, “Prioritized planning
+algorithms for trajectory coordination of multiple mobile robots,” IEEE
+Transactions on Automation Science and Engineering, vol. 12, no. 3,
+pp. 835–849, 2015.
+[27] C. Browne, E. Powley, D. Whitehouse, S. Lucas, P. Cowling, P. Rohlf-
+shagen, S. Tavener, D. Perez Liebana, S. Samothrakis, and S. Colton,
+“A survey of Monte Carlo tree search methods,” IEEE Transactions on
+Computational Intelligence and AI in Games, vol. 4, pp. 1–43, 03 2012.
+[28] L. Kocsis and C. Szepesv´ari, “Bandit based Monte-Carlo planning,” in
+European conference on machine learning.
+Springer, 2006, pp. 282–
+293.
+[29] P. Vansteenwegen, W. Souffriau, and D. Van Oudheusden, “The orien-
+teering problem: A survey,” European journal of operational research,
+vol. 209, no. 1, pp. 1–10, 2011.
+[30] T. Akiba, S. Sano, T. Yanase, T. Ohta, and M. Koyama, “Optuna: A next-
+generation hyperparameter optimization framework,” in Proceedings
+of the 25th ACM SIGKDD international conference on knowledge
+discovery & data mining, 2019, pp. 2623–2631.
+[31] M.-H. Laves, S. Ihler, K.-P. Kortmann, and T. Ortmaier, “Well-calibrated
+model uncertainty with temperature scaling for dropout variational
+inference,” 2019. [Online]. Available: https://arxiv.org/abs/1909.13550

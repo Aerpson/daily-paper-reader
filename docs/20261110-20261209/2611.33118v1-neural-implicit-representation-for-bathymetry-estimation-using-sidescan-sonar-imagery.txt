@@ -1,0 +1,1017 @@
+Neural Implicit Representation for Bathymetry Estimation using
+Sidescan Sonar Imagery
+Tianxiang Lin, Sacchin Sundar, Fenghao Liu, Onur Bagoren, Katherine A. Skinner
+Abstract— Bathymetry
+measurement
+and
+estimation
+is
+critical
+for
+understanding
+the
+structure
+of
+underwater
+environments. While multibeam echosounders (MBES) provide
+accurate depth measurements, their deployment on surface
+vessels limits spatial resolution in deep water. Sidescan sonar
+(SSS), in contrast, can be deployed on autonomous underwater
+vehicles (AUVs) to operate closer to the seafloor, enabling
+high-resolution
+acoustic
+imaging.
+However,
+the
+inherent
+ambiguity
+in
+measurements
+and
+the
+limited
+observation
+coverage
+of
+sonar
+datasets
+degrade
+the
+performance
+of
+state-of-the-art methods for underwater bathymetry estimation
+from SSS. In this paper, we propose a differentiable neural
+rendering framework for SSS that enables effective estimation
+of
+bathymetry
+from
+SSS
+measurements.
+Our
+approach
+incorporates a measurement model based on SSS geometry,
+explicitly accounting for its wide elevation aperture and
+associated ambiguities. We evaluate our method on both
+synthetic and real-world datasets, demonstrating improved
+robustness and accuracy compared to alternative approaches.
+I. INTRODUCTION
+Oceans cover approximately 70.8% of Earth’s surface, yet
+remain far less explored than terrestrial environments [1].
+Improving the understanding of underwater environments
+requires
+accurate
+reconstruction
+of
+their
+geometry.
+Bathymetry
+estimation,
+which
+determines
+the
+depth
+of
+the
+seafloor,
+plays
+a
+critical
+role
+in
+this
+task,
+facilitating applications such as autonomous navigation [2],
+obstacle
+avoidance
+[3],
+target
+detection
+[4]–[6]
+and
+reconstruction [7]–[9].
+Ship-based multibeam echosounders (MBES) are the
+standard technology for bathymetric surveys. However, the
+spatial resolution of depth measurements degrades with
+increasing distance between the sensor and seafloor, and the
+sensors are typically deployed on surface vessels. Ship-based
+surveys are expensive to operate compared to low-cost
+autonomous
+underwater
+vehicles
+(AUVs)
+or
+uncrewed
+platforms equipped with acoustic sensors [10, 11].
+Sidescan sonar (SSS) is compact and readily deployable on
+AUVs, allowing acoustic measurements to be taken closer to
+the seafloor to return high-resolution acoustic imagery. While
+some high-end SSS systems offer combined bathymetry
+and sidescan data [12], standard SSS does not directly
+provide depth measurements. The wide elevation aperture
+T. Lin, S. Sundar, F. Liu, O. Bagoren, K.A. Skinner are with the Robotics
+Department, University of Michigan, Ann Arbor, MI, USA. {tianxian,
+sacchin, fenghao, obagoren, kskin}@umich.edu
+This work was supported by the Office of Naval Research grant
+N00014-25-1-2039. Data used for experiments was collected in prior field
+expeditions supported by the NOAA Ocean Exploration Program under
+award #NA21OAR0110196.
+System Inputs
+SSS Image 
+1
+SSS Image 2
+Model Training and Output
+Neural 
+Networks
+Rendered 
+Image 1
+Rendered 
+Image 2
+Predicted Bathymetry
+Fig. 1: Overview of the sensing modality and an example bathymetry
+estimation task. We present example sidescan sonar (SSS) surveys
+of the D.M. Wilson shipwreck located in the Thunder Bay National
+Marine Sanctuary, together with reference bathymetry using a multibeam
+echosounder (MBES). Each sonar ping (highlighted by the green and red
+boxes) is associated with a sensor pose from the AUV. Following the SSS
+imaging geometry, we sample 3D points and directional vectors as inputs to
+the neural networks, which render SSS images and estimate the bathymetry.
+of SSS introduces an elevation ambiguity, as the object
+position and the number of objects along the elevation
+arc cannot be uniquely determined. Moreover, SSS images
+are view-dependent. Fully covering a survey area with
+multiple viewpoints is time-consuming, further increasing
+the difficulty of obtaining sufficient observations. At the
+same time, poses from state estimation are subject to noise
+and time-based drift. All of these factors make bathymetry
+estimation from SSS a challenging task.
+Neural
+implicit
+representations
+and
+differentiable
+rendering have recently emerged as powerful tools for 3D
+reconstruction from sparse observations [13]. By modeling
+geometry with neural networks, these methods enable
+dense reconstruction and encourage consistency across
+multiple views with reduced view coverage, making them
+suitable for providing novel view synthesis and handling
+the elevation ambiguity for smaller datasets. Recent work
+on neural implicit representations from sonar imagery has
+mainly focused on imaging sonars [7]–[9]. While prior
+studies represent bathymetry using sinusoidal representation
+networks (SIRENs) and render SSS measurements with a
+Lambertian scattering model [14, 15], their surface-rendering
+formulations assume a single seafloor intersection for each
+elevation arc. This assumption does not always hold
+over uneven terrain or near complex structures, where
+an elevation arc may intersect the surface multiple times.
+Under insufficient view coverage, the elevation ambiguity
+remains unresolved, and pose noise and drift introduce
+conflicting constraints, causing the optimization to become
+ill-conditioned and prone to local minima.
+To address this research gap, we propose a novel
+arXiv:2611.33118v1  [cs.RO]  24 Nov 2026
+
+
+method that uses differentiable neural rendering to estimate
+bathymetry from SSS imagery. An overview of the proposed
+method is shown in Fig. 1. The specific contributions are:
+• We develop a novel differentiable neural rendering
+framework for bathymetry estimation from SSS imagery
+that is capable of reconstructing complex structures.
+• We integrate a measurement model with implicit
+representations tailored to SSS geometry, explicitly
+accounting for its wide elevation aperture and inherent
+ambiguities.
+• We present quantitative and qualitative validation on
+both synthetic and real-world datasets, demonstrating
+improved
+accuracy
+in
+bathymetry
+estimation
+and
+in reconstruction of complex shipwreck structures
+compared to existing approaches.
+II. RELATED WORK
+Bathymetric surveys largely rely on ship-based MBES,
+which
+can
+provide
+accurate
+and
+large-scale
+depth
+measurements. The Sea Beam system [16] was among
+the first multibeam echosounders designed for real-time
+large-scale
+bathymetric
+mapping,
+utilizing
+a
+16-beam
+echosounder. Recent work introduced an MBES model
+based on geometric optimization to better handle complex
+seafloor terrain [17]. Chen et al. [18] further improved
+the reconstruction accuracy by incorporating the denoising
+diffusion probabilistic model. However, the spatial resolution
+of MBES decreases with increasing water depth, as the
+sensors are typically mounted on surface vessels far from the
+seafloor. In addition, ship-based surveys are expensive and
+time-consuming to operate compared to deploying AUVs
+equipped with compact acoustic sensors such as SSS [10,
+11]. As a result, MBES-based approaches are not always
+practical
+for
+large-scale
+or
+high-resolution
+underwater
+mapping. In this work, we instead focus on SSS as an
+alternative sensing modality for bathymetry estimation.
+SSS
+provides
+high-resolution
+acoustic
+imagery
+of
+underwater environments and is compatible and readily
+deployable on low-cost AUVs for large-scale surveys,
+but does not provide direct bathymetry measurement and
+solve its geometric ambiguity along the elevation angle.
+Many studies have focused on explicitly modeling the
+geometry and physics of acoustic image formation, including
+elevation estimation from 2D sonar images [19] and
+spatial acoustic projection models [20]. Volumetric and
+albedo-based formulations further investigate how reflectivity
+and propagation effects influence 3D sonar reconstruction
+[21, 22]. While these models provide important physical
+insight, their reliance on carefully designed analytical
+assumptions can limit robustness in practice, as real-world
+acoustic measurements are affected by calibration errors,
+environmental variability, and noise. These challenges are
+further exacerbated in SSS, where each one-dimensional ping
+is associated with a single sensor pose and provides only
+limited geometric constraints. As a result, reconstruction
+relies heavily on consistency across multiple pings. This
+motivates the use of an implicit representation, where
+bathymetry can be learned as a continuous function from
+sparse acoustic observations. We adopt a differentiable neural
+rendering formulation for SSS image formation, where the
+neural renderer implicitly learns the acoustic patterns directly
+from data, reducing reliance on analytical models.
+Prior work on learning-based bathymetry estimation from
+SSS trains a convolutional neural network to predict surface
+normals from SSS images using MBES-derived normals as
+supervision, and uses the predicted normals to constrain
+an implicit bathymetric representation [23]. More recently,
+Xie et al. [14, 15] present a neural implicit approach
+for bathymetry estimation from SSS measurements using
+gradient-based optimization to disambiguate elevation angles
+and a Lambertian rendering model to jointly estimate
+geometry, albedo, and beam profile. These methods either
+rely on supervised pretraining or fail to account for multiple
+structures along the elevation arc, leaving ambiguities
+unresolved and making the optimization prone to local
+minima. To address these limitations, our proposed method
+handles complex structures and resolves the elevation
+ambiguity.
+Also relevant to our work, prior work has studied
+neural representations for 3D reconstruction using imaging
+sonar. Recent work used neural implicit representation
+and a differentiable neural renderer to reconstruct 3D
+underwater objects and to optimize sensor poses [7, 9].
+Subsequent extensions, NeuSIS-NGP, incorporate neural
+volume
+rendering
+and
+multi-level
+hash
+encoding
+[8].
+Related neural approaches have also explored volumetric
+reconstruction
+for
+synthetic
+aperture
+sonar
+[24]
+and
+differentiable space carving for imaging sonar [25]. We
+instead develop a neural implicit framework for bathymetry
+estimation from SSS.
+III. BACKGROUND ON SIDESCAN SONAR GEOMETRY
+The SSS emits acoustic signals to the starboard and port
+sides and measures slant ranges r of reflected acoustic signals
+based on the time-of-flight [5]. Fig. 2 illustrates the geometry
+of the SSS and its associated sensor coordinates. The x-axis,
+which points into the page, denotes the direction of sensor
+motion, while the z-axis points downward and the y-axis
+points to the starboard side. Each SSS ping produces a
+one-dimensional intensity profile along the slant range axis
+for both port and starboard sides.
+Following the standard SSS imaging model [5], we
+assume a range-bearing geometry for a 3D point P(x, y, z)
+in the local sonar Cartesian coordinates and neglect the
+horizontal beam-width effect, which is typically below 1◦
+for conventional SSS systems. The conversions between
+the Cartesian and the corresponding polar representation
+P(r, θ, ϕ) are:
+
+
+x
+y
+z
+
+=
+
+
+0
+r sin θ cos ϕ
+r sin ϕ
+
+,
+
+
+θ
+r
+ϕ
+
+=
+
+
+arctan 2(y, 0)
+p
+y2 + z2
+arctan 2(z, |y|)
+
+,
+(1)
+
+
+rmin
+rmax
+r1
+r2
+r3
+ϕmin
+ϕmax
+ϕ4
+ϕ3
+ϕ2
+ϕ1
+ϕmin
+ϕmax
+ϕ4
+ϕ3
+ϕ2
+ϕ1
+rmin
+rmax
+r1
+r2
+r3
+ϕ
+P
+x
+y
+z
+O
+θ = -π/2
+θ = π/2
+rmin
+rmax
+r1
+r2
+r3
+rmin
+rmax
+r1
+r2
+r3
+Port
+Starboard
+P
+Fig. 2: Geometry of a single SSS ping. Under the SSS right-handed
+coordinate convention, the x-axis aligns with the direction of sensor motion
+and the y-axis points toward the starboard side. A 3D point P within the
+SSS field of view is represented by slant range r, azimuth angle θ, and
+elevation angle ϕ. The SSS emits acoustic signals to both the port (left)
+and starboard (right) sides, so the azimuth angle of an object is −π
+2 or π
+2 .
+rmin, rmax, ϕmin, and ϕmax are the minimum and maximum slant ranges
+and elevation angles of the SSS. For illustration, only five bins are shown
+on each side. Point P is projected onto the bin r3 on the starboard side.
+where r, θ, and ϕ denote the slant range, azimuth angle, and
+elevation angle, respectively. In this geometry, because we
+neglect the horizontal beam width and consider θ = ± π
+2 , we
+naturally obtain x ≡0. Therefore, θ is determined by the
+sign of y. We represent a 3D point P(x) by its coordinate
+vector x = (x, y, z)⊤. Similar to Qadri et al. [7], we define
+D(x) as the viewing direction from the SSS to P in the
+world coordinates.
+To align with the polar coordinate convention, we reshape
+each one-dimensional SSS ping by splitting it at the center
+and arranging it into a two-column matrix. The left and right
+columns correspond to the port and starboard returns, while
+the row indices represent slant ranges spanning from the
+minimum to the maximum measurable range.
+Similar to imaging sonars, SSS cannot resolve the
+elevation angle of returned signals. As a result, reflections
+sharing the same azimuth angle and range but different
+elevation angles are projected onto the same image pixel.
+IV. TECHNICAL APPROACH
+Fig. 3 gives an overview of the proposed pipeline, where the
+SSS image formation model and neural implicit bathymetry
+network are jointly optimized through the reconstruction
+loss. The network takes as input a set of SSS images and
+corresponding poses. For training, we assume access to a
+sparse prior map measured by an altimeter sensor across the
+full survey area.
+A. Sidescan Sonar Image Formation Model
+As discussed in Sec. III, SSS emits acoustic signals and
+determines range based on the time-of-flight of the reflected
+signals. The intensity of each pixel is proportional to the
+cumulative sum of backscattered energy from all reflectors
+lying along the elevation arc at the same range and azimuth
+direction. We adopt the general sonar intensity rendering
+formulation to compute the sonar intensity Ip = I(ri, θj)
+at pixel (ri, θj) [7, 8] :
+Ip =
+Z ϕmax
+ϕmin
+Z ri+ϵ
+ri−ϵ
+β(ϕ)Ee
+r T(r, θj, ϕ)σ(r, θj, ϕ)drdϕ.
+(2)
+where
+ϕmin, ϕmax
+denote
+the
+minimum
+and
+maximum
+elevation angles, 2ϵ is the patch thickness, and Ee is
+the emitted sonar acoustic energy. The beam pattern
+corresponding to the given elevation angle is defined as
+β(ϕ) =
+X
+K
+ΦK exp (−(ϕK −ϕ)2
+2σ2
+Φ
+),
+(3)
+where ΦK represents the elevation kernel density weights,
+which are jointly optimized. ϕK is the fixed kernel position,
+and σΦ is the kernel spread, set as the range divided by the
+number of kernels. The transmittance term is defined as
+T = exp(−
+Z r
+0
+σ(r′, θj, ϕ)dr′),
+(4)
+and σ denotes the particle density.
+B. Neural Representation
+Similar to NeuSIS-NGP [8], the bathymetry is represented
+as a vertical signed distance function (vSDF), ∆(x) = z −
+N(x, y), which outputs the difference between the estimated
+and reference heights given a 3D point x(x, y, z) in the
+world coordinates. The neural implicit height representation
+is defined as N. The surface normal n is calculated from the
+gradients of the height representation N with respect to its
+input positions:
+n = [−∇xN(x, y), −∇yN(x, y), 1].
+(5)
+The multi-resolution hash encoder encodes the positions and
+outputs the feature vectors F. Neural renderer M computes
+the outgoing acoustic radiance at x to approximate the SSS
+image formation integral ˆIp at each pixel.
+The
+neural
+implicit
+height
+network,
+N,
+supports
+bathymetry map generation at arbitrary resolutions. Fig. 4
+shows the bathymetry map generation process. The grid
+resolution, together with the geographic bounds of the
+map (i.e., minimum and maximum x- and y-coordinates,
+measured in meters), defines a one-to-one mapping between
+coordinates (ui, vi) of the map grid i and world coordinates
+(xi, yi). The bathymetry map is then generated by evaluating
+the neural implicit height representation at each location and
+populating the predicted height values to their corresponding
+grid positions.
+C. Discretization of the Image Formation Integral
+We discretize and approximate Eq. 2 by sampling 3D points
+along both acoustic rays and arcs:
+ˆIp =
+X
+x∈Ap
+1
+r(x)β[x]T[x]α[x]M(x)
+(6)
+where Ap is the set of sampled 3D points in the world
+coordinates along the acoustic elevation arc at pixel p(ri, θi)
+
+
+Generate samples
+Sidescan Sonar Images
+𝓣= {R, t}
+Sidescan
+Sonar
+(x, y)
+Multi-resolution 
+Hashing encoding
+D(x)
+64
+F(x)
+1
+h=N(x,y)
+3
+n=∇(z-N(x,y))
+64 64
+N
+Neural Implicit Height 
+Representation N 
+parameterized by 
+weights Φ
+64 64
+M
+1
+M(x)
+Neural Renderer M  
+parameterized by 
+weights Θ
+Rendering
+𝓛(Θ, Φ)
+Reconstruction 
+Loss
+∫
+Fig. 3: Pipeline overview. Our proposed method optimizes the sonar neural implicit bathymetry networks and renderer by the total rendering loss. The
+network takes an input set of SSS images with known poses (T = {R, t}). The sampled 3D points x and viewing directions D(x) are encoded by the
+multi-resolution hash encoder and spherical harmonics encoder. The neural renderer then estimates the acoustic radiance, which is used for the final SSS
+image formation model. The networks are supervised by the reference SSS images and other constraints included in the reconstruction loss.
+hi
+Bathymetry map
+1
+hi=N(xi,yi)
+64 64
+N
+(xi, yi)
+World coordinate
+Neural Implicit Height 
+Representation N 
+Estimated height
+y
+Populate
+ui
+vi
+(ui, vi)
+Grid coordinate
+Map
+x
+Hash Encoding
+Fig. 4: Process of bathymetry map generation. The bathymetry matrix
+is constructed by populating each grid with the height estimated from
+the neural implicit height representation evaluated at its corresponding
+geographic location. Grid coordinates of the bathymetry map are in
+one-to-one correspondence with geographic positions.
+and M is the estimated radiance at x. The discrete
+transmittance T[x] and opacity α[x] terms are computed by
+sampling along acoustic rays shooting out from the sensor
+to the sampled 3D points in Ap. For each spatial sample x
+along the acoustic ray, the discretized opacity at x is defined
+using the next sample ¯x:
+α[x] = max
+Φs(∆(x)) −Φs(∆(¯x))
+Φs(∆(x))
+, 0
+
+,
+(7)
+where Φs(x) = (1 + e−sx)−1 is the sigmoid function and s
+is a trainable standard deviation parameter while the discrete
+transmittance is modeled as
+T[x] =
+Y
+xr∈Rp\{x}
+(1 −α[xr]),
+(8)
+where Rp denotes the set of points sampled along the
+acoustic ray that ends at x. We also adopt the hierarchical
+sampling technique based on the trainable standard deviation
+s, which was introduced by NeuSIS-NGP [8].
+D. Loss Function
+We define the following set of trainable parameters: Φ are
+the weights of the neural height network N, and Θ are
+the weights of the neural renderer M. Our loss function is
+composed of three terms. The intensity loss
+Lint =
+1
+|P|
+X
+p∈P
+∥ˆIp(Θ, Φ) −Ip∥1,
+(9)
+where P denotes the set of sampled pixels, encourages
+the predicted intensity to be consistent with the observed
+intensity at pixel p in the training SSS images. The eikonal
+loss [26]
+Leik =
+1
+|Ap
+S Rp|
+X
+x∈Ap
+S Rp
+(∥n(x)∥2 −1)2,
+(10)
+encourages the vSDF to produce smoother bathymetry maps.
+And finally the altimetry loss facilitates the convergence of
+models:
+Lalt =
+1
+|Xalt|
+X
+x∈Xalt
+∥∆(x)∥1,
+(11)
+where Xalt denotes a sparse prior map measured by the
+altimetry sensor across the full area. The final training loss
+term is:
+L(Θ, Φ) = λintLint + λeikLeik + λaltLalt.
+(12)
+where λint, λeik, λalt are tunable scaling factors for the
+intensity loss, eikonal loss and altimetry loss, respectively.
+Our objective function is therefore:
+Θ∗, Φ∗= argmin
+Θ,Φ
+L(Θ, Φ)
+(13)
+
+
+Bathymetry (m)
+Final Error (m)
+Terrain
+Submarine
+Reference
+Ours
+Xie et al.
+Xie et al.
+Xie et al. + Alt.
+Xie et al. + Alt.
+Ours
+Fig. 5: Visualization of bathymetry estimation results for synthetic datasets. The axes x and y are expressed in meters in the world coordinate frame. From
+all the reconstructed maps and the corresponding error maps, our method produces more consistent estimations and achieves lower reconstruction errors
+relative to the reference maps compared to Xie et al. [14] and the modified version with sparse altimetry priors.
+V. EXPERIMENTS AND RESULTS
+We trained our models on a 96GB NVIDIA RTX PRO 6000
+Blackwell Max-Q GPU with an AMD Ryzen Threadripper
+PRO 7975WX CPU. Each experiment ran for approximately
+100k to 300k iterations, depending on the number of sonar
+frames in the dataset, with an initial learning rate of 0.01 that
+linearly decayed by factors of 0.97 and 0.9 for the simulated
+and real-world datasets, respectively. Table I summarizes
+the number of surveys, poses, and iterations in each real
+and simulated (‘Sim.’) dataset. For quantitative evaluation of
+bathymetry estimation, we report mean absolute error (MAE)
+and standard deviation (STD) between the estimated and
+ground-truth bathymetry maps.
+Datasets
+Sim. Terrain
+Sim. Submarine
+D.M. Wilson
+Montana
+Number of Survey Legs
+21
+8
+8
+8
+Number of Training Legs
+20
+7
+7
+7
+Number of Poses
+10000
+4900
+7000
+10500
+Number of Iterations
+300000
+147000
+210000
+315000
+TABLE I: Dataset statistics and training configurations, including survey
+legs, training legs, poses, and iterations. Terrain and Submarine datasets are
+collected from HoloOcean simulator, while D.M. Wilson and Montana are
+real-world datasets.
+A. Simulation
+We generate two synthetic SSS datasets using HoloOcean
+[27], a realistic underwater simulator. The generated SSS
+images are free of noise. The datasets represent two
+scenarios: a large-scale terrain survey and a submarine
+resting on the seafloor. The SSS ranges are set to 100
+m and 30 m for the terrain and submarine datasets,
+respectively, with an elevation angle of 130 degrees in both
+cases. The simulated AUV is equipped with a Doppler
+Velocity Log (DVL), an inertial measurement unit (IMU),
+and a bathymetry sensor that measures the altimetry directly
+beneath the vehicle.
+For
+data
+generation,
+the
+terrain
+dataset
+follows
+a
+grid-pattern trajectory, consisting of five survey legs in each
+of the north, south, east, and west directions. The submarine
+dataset uses an object identification (OID) trajectory pattern.
+Terrain
+Submarine
+Fig. 6: Survey trajectories and example SSS images of the simulated Terrain
+and Submarine datasets. The Terrain dataset consists of 20 training survey
+legs and 1 northeast-oriented survey leg for validation. The Submarine
+dataset contains 8 survey legs following an OID pattern.
+Fig. 6 illustrates the survey trajectories and example
+SSS images for both the simulated terrain and simulated
+submarine datasets.
+Fig. 5 and Table II demonstrate the qualitative and
+quantitative bathymetry estimation and error maps for
+both
+simulated
+datasets.
+The
+elevation
+beam
+kernels
+are disabled because HoloOcean uniformly accumulates
+reflected acoustic energy along the elevation arcs. We
+compare our proposed method with Xie et al. [14] and
+its modified version with sparse altimetry (‘Alt.’) priors.
+Quantitatively, our proposed method produces accurate and
+consistent bathymetry estimations, while the baselines cannot
+reconstruct the actual shape of the underwater terrains or
+objects.
+Methods
+Dataset
+Terrain
+Submarine
+MAE↓
+STD↓
+MAE↓
+STD↓
+Xie et al.
+1.911
+2.522
+0.674
+0.328
+Xie et al. + Alt.
+1.205
+1.244
+0.713
+0.401
+Ours
+0.727
+0.973
+0.117
+0.158
+TABLE II: Bathymetry estimation metrics (m) for simulated datasets.
+
+
+Bathymetry (m)
+Final Error (m)
+D.M. Wilson
+Montana
+Reference
+Ours
+Xie et al.
+Xie et al.
+Xie et al. + Alt.
+Xie et al. + Alt.
+Ours
+Fig. 7: Visualization of bathymetry estimation results for real-world datasets. The axes x and y are expressed in meters in the WGS 84 / UTM Zone 17N
+coordinate system. Despite the presence of pose errors and noisy SSS measurements, our method produces more accurate reconstructions of the shipwrecks
+and achieves lower errors compared to both variants of Xie et al. [14].
+B. Real-world Experiment
+We validate our proposed method on real-world datasets
+previously collected at the Thunder Bay National Marine
+Sanctuary in Lake Huron, Michigan. The experiments were
+conducted using the Michigan Technological University
+(MTU) Iver3 AUV, equipped with an EdgeTech 2205
+dual-frequency (540/1610 kHz) SSS, a 3D bathymetric
+system, and a Teledyne RDI Explorer DVL which provides
+long-term accuracy of ±0.3% ± 0.2 cm/s [5].
+D.M. Wilson
+Montana
+Fig. 8: Survey trajectories and example SSS images of the D.M. Wilson and
+Montana datasets. Both datasets contain 8 survey legs following an OID
+pattern.
+We evaluate our method on the D.M. Wilson and Montana
+shipwreck datasets. Fig. 8 shows the trajectories and example
+SSS of both real sites. The sonar range is set to 30 meters
+with an elevation aperture of 120◦. For each bathymetry
+estimate, we apply a mask to regions with non-zero
+covisibility. For real-world datasets, we enable 20 elevation
+beam kernels distributed along the elevation arcs. Fig. 7 and
+Table III present the qualitative and quantitative results on
+real-world data.
+Our method is able to reconstruct the overall structure
+of the shipwreck within the SSS field of view, despite
+misalignment and scale discrepancies. These errors are
+likely caused by noisy and drifting AUV pose estimates,
+as well as non-trivial noise and artifacts present in real
+SSS measurements. Such factors make the real-world setting
+more challenging than simulation, leading to degraded
+reconstruction quality. Nevertheless, compared to both the
+original and altimetry-augmented versions of Xie et al. [14],
+our method still demonstrates promising performance for
+bathymetry estimation in real-world scenarios.
+Methods
+Dataset
+D.M. Wilson
+Montana
+MAE↓
+STD↓
+MAE↓
+STD↓
+Xie et al.
+0.890
+0.905
+2.880
+0.812
+Xie et al. + Alt.
+0.266
+0.295
+0.253
+0.328
+Ours
+0.173
+0.242
+0.130
+0.270
+TABLE III: Bathymetry estimation metrics (m) for real-world datasets.
+VI. CONCLUSION AND FUTURE WORK
+We proposed a neural implicit reconstruction framework
+for bathymetry estimation using SSS imagery. Through
+experiments on both synthetic and real-world datasets, we
+demonstrated that our method achieves improved accuracy
+on bathymetry estimation compared to the existing approach.
+For future work, we see multiple promising directions.
+First, we will explore incorporating sonar noise and pose
+error in the neural rendering pipeline to improve results on
+real data. Second, since our current process handles one sonar
+ping at a time, we will transition from single-ping processing
+to batch training to fully leverage our GPU hardware. This
+will enable parallel processing of multiple pings, boosting
+data throughput to work toward an efficient training pipeline
+for bathymetry estimation from SSS data.
+
+
+REFERENCES
+[1] M. J. Pidwirny, Fundamentals of Physical Geography.
+Okanagan
+University College, Sep. 2014. [Online]. Available: http://www.
+physicalgeography.net/
+[2] E. Westman and M. Kaess, “Degeneracy-aware imaging sonar
+simultaneous
+localization
+and
+mapping,”
+IEEE
+J.
+of
+Oceanic
+Engineering (JOE), vol. 45, no. 4, pp. 1280–1294, Sep. 2019.
+[3] G. Liu, S. Zhou, H. Zheng, S. Liu, and W. Xu, “Sonar mapping and
+obstacle avoidance for autonomous underwater vehicles in unknown
+marine environments,” IEEE Robotics and Automation Letters (RAL),
+vol. 11, no. 6, pp. 6736–6743, Apr. 2026.
+[4] Z. Zhang, H. Li, L. He, H. Li, and J. Sun, “Spatial-frequency fusion
+object detection in low-quality forward-looking sonar images based
+on improved YOLOv12,” Ocean Engineering, vol. 353, pp. 1–18, Feb.
+2026.
+[5] A. V. Sethuraman, A. Sheppard, O. Bagoren, C. Pinnow, J. Anderson,
+T. C. Havens, and K. A. Skinner, “Machine learning for shipwreck
+segmentation from side scan sonar imagery: Dataset and benchmark,”
+Intl. J. of Robotics Research (IJRR), vol. 44, no. 3, pp. 341–354, Jul.
+2025.
+[6] T. Lin, A. Hinduja, M. Qadri, and M. Kaess, “Conditional GANs
+for sonar image filtering with applications to underwater occupancy
+mapping,” in Proc. IEEE Intl. Conf. on Robotics and Automation
+(ICRA), London, UK, May 2023, pp. 1048–1054.
+[7] M. Qadri, M. Kaess, and I. Gkioulekas, “Neural implicit surface
+reconstruction using imaging sonar,” in Proc. IEEE Intl. Conf. on
+Robotics and Automation (ICRA), London, UK, May 2023, pp.
+1040–1047.
+[8] Y. Xie, G. Troni, N. Bore, and J. Folkesson, “Bathymetric surveying
+with imaging sonar using neural volume rendering,” IEEE Robotics
+and Automation Letters (RAL), vol. 9, no. 9, pp. 8146–8153, Sep.
+2024.
+[9] T. Lin, M. Qadri, K. Zhang, A. Pediredla, C. A. Metzler, and
+M. Kaess, “Acoustic neural 3D reconstruction under pose drift,” in
+Proc. IEEE/RSJ Intl. Conf. on Intelligent Robots and Systems (IROS),
+Hangzhou, China, Oct. 2025, pp. 12 704–12 711.
+[10] P. G. Fernandes, P. Stevenson, A. S. Brierley, F. Armstrong, and E. J.
+Simmonds, “Autonomous underwater vehicles: Future platforms for
+fisheries acoustics,” ICES J. of Marine Science, vol. 60, no. 3, pp.
+684–691, Jan. 2003.
+[11] L. Mayer, “Uncrewed surface systems facilitating a new era of global
+ocean exploration,” Intl. Hydrographic Review, vol. 29, no. 1, pp.
+42–55, May 2023.
+[12] EdgeTech, “2205: AUV/UUV/ROV/ASV/USV Sonars,” https://www.
+edgetech.com/product/2200-and-2205-auv-uuv-rov-asv-usv-sonars/.
+[13] B.
+Mildenhall,
+P.
+P.
+Srinivasan,
+M.
+Tancik,
+J.
+T.
+Barron,
+R. Ramamoorthi, and R. Ng, “NeRF: Representing scenes as neural
+radiance fields for view synthesis,” in Proc. Eur. Conf. on Computer
+Vision (ECCV), Aug. 2020, pp. 405–421.
+[14] Y. Xie, N. Bore, and J. Folkesson, “Sidescan only neural bathymetry
+from large-scale survey,” Sensors, vol. 22, no. 14, pp. 1–24, Jul. 2022.
+[15] Y. Xie, J. Zhang, N. Bore, and J. Folkesson, “NeuRSS: Enhancing
+AUV localization and bathymetric mapping with neural rendering for
+sidescan SLAM,” IEEE J. of Oceanic Engineering (JOE), vol. 50,
+no. 3, pp. 1596–1605, Jan. 2025.
+[16] V. Renard and J.-P. Allenou, “Sea Beam, multi-beam echo-sounding
+in ”Jean Charcot” description, evaluation and first results,” Intl.
+Hydrographic Review, vol. 56, no. 1, pp. 35–67, Jan. 1979.
+[17] Y. Lu, J. Xu, Y. Zhong, and H. Lin, “Enhancing marine topography
+mapping:
+A
+geometrically
+optimized
+algorithm
+for
+multibeam
+echosounder survey efficiency and accuracy,” Applied Sciences,
+vol. 14, no. 19, pp. 1–21, Sep. 2024.
+[18] J. Chen, Z. Wu, D. Zhao, X. Bu, J. Zhou, J. Shang, M. Wang, and
+Y. Liu, “MBES-DDPM: Multibeam echo sounder bathymetry swath
+gap reconstruction based on denoising diffusion probability model,”
+Remote Sensing, no. 3, pp. 1–29, Feb. 2026.
+[19] Y. Wang, Y. Ji, D. Liu, H. Tsuchiya, A. Yamashita, and H. Asama,
+“Elevation angle estimation in 2D acoustic images using pseudo front
+view,” IEEE Robotics and Automation Letters (RAL), vol. 6, no. 2, pp.
+1535–1542, Feb. 2021.
+[20] S. Arnold and B. Wehbe, “Spatial acoustic projection for 3D
+imaging sonar reconstruction,” in Proc. IEEE Intl. Conf. on Robotics
+and Automation (ICRA), Philadelphia, PA, USA, May 2022, pp.
+3054–3060.
+[21] E. Westman, I. Gkioulekas, and M. Kaess, “A volumetric albedo
+framework for 3D imaging sonar reconstruction,” in Proc. IEEE Intl.
+Conf. on Robotics and Automation (ICRA), Paris, France, May 2020,
+pp. 9645–9651.
+[22] E. Westman, I. Gkioulekas, and M. Kaess, “A theory of Fermat paths
+for 3D imaging sonar reconstruction,” in Proc. IEEE/RSJ Intl. Conf.
+on Intelligent Robots and Systems (IROS), Las Vegas, NV, USA, Oct.
+2020, pp. 5082–5088.
+[23] Y. Xie, N. Bore, and J. Folkesson, “Bathymetric reconstruction from
+sidescan sonar with deep neural networks,” IEEE J. of Oceanic
+Engineering (JOE), vol. 48, no. 2, pp. 372–383, Apr. 2023.
+[24] A. Reed, J. Kim, T. Blanford, A. Pediredla, D. Brown, and
+S. Jayasuriya, “Neural volumetric reconstruction for coherent synthetic
+aperture sonar,” ACM Trans. on Graphics (TOG), vol. 42, no. 4, pp.
+1–20, Jul. 2023.
+[25] Y. Feng, W. Lu, H. Gao, B. Nie, K. Lin, and L. Hu, “Differentiable
+space carving for 3D reconstruction using imaging sonar,” IEEE
+Robotics
+and
+Automation
+Letters
+(RAL),
+vol.
+9,
+no.
+11,
+pp.
+10 065–10 072, Sep. 2024.
+[26] A. Gropp, L. Yariv, N. Haim, M. Atzmon, and Y. Lipman, “Implicit
+geometric
+regularization
+for
+learning
+shapes,”
+2020.
+[Online].
+Available: https://arxiv.org/abs/2002.10099
+[27] E. Potokar, K. Lay, K. Norman, D. Benham, S. Ashford, R. Peirce,
+T. B. Neilsen, M. Kaess, and J. G. Mangelson, “HoloOcean: A
+full-featured marine robotics simulator for perception and autonomy,”
+IEEE J. of Oceanic Engineering (JOE), vol. 49, no. 4, pp. 1322–1336,
+Aug. 2024.

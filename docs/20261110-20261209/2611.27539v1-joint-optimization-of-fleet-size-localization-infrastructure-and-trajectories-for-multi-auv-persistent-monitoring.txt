@@ -1,0 +1,921 @@
+Joint Optimization of Fleet Size, Localization
+Infrastructure, and Trajectories for Multi-AUV
+Persistent Monitoring
+Jan Mikołajczyk∗†, Jakub Bałenkowski†, Maciej Borowiecki∗, Jan Ciecierski∗,
+Marcel Kolecki†, Julian Maleta†, Maksymilian Bernacki†
+∗University of Warsaw, Faculty of Physics / Faculty of Mathematics, Informatics and Mechanics, Warsaw, Poland
+† Warsaw University of Technology, Faculty of Power and Aeronautical Engineering
+/ Faculty of Electronics and Information Technology, Warsaw, Poland
+Abstract—Persistent monitoring of large-scale subsea infras-
+tructure, such as offshore wind farm foundations, export cables,
+and inspection corridors, remains a fundamental challenge for
+autonomous underwater systems. The problem is not solely
+spatial coverage, but rather temporal coverage: ensuring that
+all relevant regions of interest are revisited within bounded
+time intervals under limited sensing, navigation uncertainty, and
+constrained vehicle resources. We compare three specific classes
+of trajectory strategies:
+1) Deterministic lane-based coverage (lawnmower patterns),
+2) Stochastic exploration (biased random walk with boundary
+constraints),
+3) Coordinated partition-based strategies (Voronoi tessella-
+tion)
+Rather than seeking a universally superior method, our objec-
+tive is to evaluate how varying levels of localization accuracy
+impact temporal coverage across two distinct operational pro-
+files: persistent monitoring of the entire operational workspace
+versus targeted inspection of critical infrastructure. This paper
+presents a simulation-based, quantitatively grounded study of
+temporal coverage performance in multi-AUV persistent monitor-
+ing, explicitly disentangling and hierarchically evaluating three
+interacting design dimensions: (i) trajectory generation strategy,
+(ii) fleet size, and (iii) localization accuracy provided by fixed
+acoustic beacon infrastructure.
+To evaluate this, we introduce cost-aware evaluation frame-
+work combining fleet size, number beacons, and mission energy
+expenditure into a unified cost function. Results demonstrate that
+beyond a certain accuracy threshold, improvements in localiza-
+tion yield diminishing returns compared to coordinated trajec-
+tory design, an effect often obscured in integrated navigation-
+planning approaches. Specifically, experiments conducted in
+a simulated operational environment reveal that coordinated-
+partition trajectories enable a reduced fleet size to achieve
+superior temporal coverage at a 39-46% lower overall life-cycle
+This work was supported by the Polish Ministry of Science and Higher
+Education under the “Student Research Groups Create Innovations” (SKNTI)
+program, project no. SKN/SP/658593/2026.
+Corresponding author: jt.mikolajc2@student.uw.edu.pl
+Published
+in
+OCEANS
+2026
+Sanya,
+IEEE.
+DOI:
+10.1109/OCEANS66983.2026.11617047.
+©
+2026
+IEEE.
+Personal
+use
+of this material is permitted. Permission from IEEE must be obtained for all
+other uses, in any current or future media, including reprinting/republishing
+this material for advertising or promotional purposes, creating new collective
+works, for resale or redistribution to servers or lists, or reuse of any
+copyrighted component of this work in other works.
+cost compared to rigid deterministic paths unoptimized for the
+localization infrastructure.
+I. INTRODUCTION
+The rapid expansion of the offshore energy sector has
+increased the importance of the cost-effective subsea infras-
+tructure maintenance. For offshore wind farms, Operations
+and Maintenance (O&M) costs can account for up to 30%
+of the total life cycle expenditure [1]. Efficient monitoring of
+export cables, turbine foundations, and inspection corridors
+is therefore critical to reducing these costs and preventing
+catastrophic failures. While Autonomous Underwater Vehicles
+(AUVs) offer a scalable solution for these tasks, the fundamen-
+tal challenge remains ensuring temporal coverage rather than
+mere spatial reach. Effective persistent monitoring depends on
+regularly revisiting target areas within specific time frames to
+guarantee the prompt identification of anomalies. Success in
+these missions requires a careful synchronization of three core
+elements: AUV swarm coordination and path-planning logic,
+the overall scale of the fleet, and the precision of the navigation
+systems, which typically utilize dead-reckoning and acoustic
+beacons. These challenges manifest differently depending on
+the operational objective: full workspace coverage versus
+targeted inspection of critical infrastructure such as turbine
+foundations. Existing research frequently evaluates these pa-
+rameters in isolation, often neglecting the complex trade-offs
+that occur in dynamic underwater environments characterized
+by stochastic disturbances and limited communication. This
+paper presents a quantitatively grounded study that explicitly
+disentangles these dimensions. We test the hypothesis that
+beyond a specific localization accuracy threshold, further
+hardware investment yields diminishing returns compared to
+optimized trajectory design. Through the use of a lightweight
+2D simulation framework equipped with spatial ocean current
+models, we provide actionable insights into the design of eco-
+nomically viable multi-AUV monitoring systems. The primary
+contributions of this work are:
+arXiv:2611.27539v1  [cs.RO]  20 Nov 2026
+
+
+1) A systematic evaluation of trajectory, fleet, and localiza-
+tion effects on the primary temporal metric (AoI), with
+IVT as a secondary diagnostic indicator.
+2) The identification of accuracy thresholds where localiza-
+tion improvements reach a point of saturation, depending
+on chosen path-planning strategy.
+3) A cost-aware framework to optimize the balance be-
+tween sensing infrastructure and fleet size.
+II. RELATED WORK
+A. Persistent Monitoring and Temporal Coverage
+Persistent monitoring relies on strict temporal guarantees
+rather than single-pass spatial inspections. This problem is tra-
+ditionally modeled using scalar fields [2] or objective analysis
+cost functions [3]. Recently, the Age of Information (AoI)
+metric has become central to evaluating temporal coverage,
+optimized via deep reinforcement learning [4] or metaheuris-
+tics [5]. However, these approaches typically assume idealized
+environments, leaving the impact of accumulating navigation
+drift on AoI reliability largely underexplored.
+B. Multi-AUV Swarm Coordination
+Multi-AUV coordination must overcome severe acoustic
+limitations, for instance, through periodic connectivity [6].
+Workspace partitioning frequently utilizes Voronoi diagrams
+[7], with advanced models addressing fleet heterogeneity [8]
+and kinematic safety via Control Barrier Functions [9]. Despite
+these algorithmic advancements, there is a lack of systematic
+studies quantifying the extent to which coordinated strategies
+outperform classical patterns (e.g., lawnmower algorithms)
+under realistic conditions of severe noise and drift.
+C. Navigation and Localization Uncertainty
+Underwater navigation fundamentally relies on Dead Reck-
+oning (DR) aided by sparse acoustic networks (e.g., LBL) and
+nonlinear estimation filters [10]. Because trajectory planning
+dictates physical operational capabilities, modern algorithms
+increasingly incorporate ocean current models to reduce mis-
+sion time [11] and explicitly model bathymetry to avoid
+acoustic shadows [12].
+D. The Gap: System-Level Integration
+While existing literature extensively covers isolated sub-
+problems, it lacks integrated studies evaluating the joint
+influence of trajectory strategy, fleet size, and localization
+accuracy. Our work fills this gap. By utilizing a simulation
+environment that incorporates stochastic ocean currents and
+acoustic localization errors, we explicitly investigate the satu-
+ration thresholds of the system. This approach reveals critical
+engineering trade-offs, highlighting the exact points where
+investments in navigation infrastructure yield diminishing re-
+turns for temporal coverage compared to coordinated motion
+planning.
+III. PROBLEM FORMULATION AND EVALUATION METRICS
+A. System Model and Assumptions
+Let the subsea environment be defined as a bounded
+workspace, discretized into a set of spatial cells C
+=
+{c1, c2, . . . , cN}. A subset of these cells may be designated as
+critical Regions of Interest (RoIs) requiring persistent obser-
+vation. The monitoring mission is executed by a homogeneous
+fleet of Autonomous Underwater Vehicles (AUVs), denoted as
+A = {a1, a2, . . . , ak}, operating over a mission horizon Tmax.
+The vehicles operate under strict kinematic and environ-
+mental constraints. The true position of vehicle ak at time
+t is subject to external disturbances, primarily modeled as
+low-to-moderate ocean currents⃗d(x, y, t) with magnitudes on
+the order of 0.1 to 0.3 m/s. Furthermore, localization is not
+perfect; the estimated position relies on a fixed acoustic beacon
+infrastructure, incorporating zero-mean Gaussian noise with an
+measured with RMSE.
+B. Formal Problem Statement
+The core objective of the multi-AUV persistent monitoring
+task is not merely single-pass spatial coverage, but main-
+taining strict temporal coverage guarantees under operational
+uncertainty. Formally, the problem requires generating a set
+of continuous trajectories T = {τ1, τ2, . . . , τk} for the fleet
+A that minimizes the temporal gaps between consecutive
+visits to all cells ci ∈C, while simultaneously minimizing
+system-level resource expenditure (energy) and maintaining
+robustness against environmental disturbances. Depending on
+the operational profile, this objective applies either to the full
+workspace C or exclusively to the designated RoI subset.
+C. Performance Metrics
+To quantitatively evaluate and disentangle the performance
+of deterministic, stochastic, and coordinated trajectory strate-
+gies, we define the following set of primary and secondary
+metrics:
+1) Temporal Coverage Metrics:
+• Age of Information (AoI): The fundamental metric
+for temporal coverage. For any given cell ci at time t,
+AoI(ci, t) is defined as the elapsed time since its most
+recent visit by any vehicle in the fleet. If tlast(ci) denotes
+the timestamp of the last visit, it is expressed as:
+AoI(ci, t) = t −tlast(ci)
+(1)
+The mean AoI across the grid directly dictates the tem-
+poral bounds of the monitoring system.
+• Inter-Visit Time (IVT): While AoI captures the in-
+stantaneous state, IVT measures the duration between
+two consecutive visits to the same cell ci. IVT must
+be interpreted alongside spatial coverage metrics, as
+high revisit frequency concentrated in a small area can
+produce deceptively low IVT values without meaningful
+monitoring progress.
+
+
+2) Resource Utilization:
+• Energy Proxy (Ep): To capture the resource footprint
+of each strategy, we formulate an energy proxy based
+on the relative kinematic effort. The energy footprint is
+defined as the time integral of the cubic relative linear
+velocity vrel(t) and squared angular velocity ω(t) for all
+K AUVs:
+Ep(T ) =
+K
+X
+k=1
+Z Tmax
+0
+
+wv|vrel,k(t)|3
++ wω|ωk(t)|2
+dt
+(2)
+where vrel, k(t) = vk(t) −⃗d(x, y, t) is the AUV’s
+velocity relative to the local ocean current⃗d(x, y, t),
+and wv, wω are hydrodynamic weighting factors for
+forward propulsion and rotational maneuvers. This model
+explicitly penalizes strategies that force AUVs to navigate
+directly against strong ocean currents or perform frequent,
+sharp course corrections compared to smoother Voronoi
+relaxations. The empirical values of these weights are
+modeled after standard torpedo-shaped autonomous un-
+derwater vehicles (e.g., the REMUS 600 class [13]),
+reflecting the realistic physical constraints of fluid resis-
+tance and turning effort.
+D. The Primacy of Temporal Metrics
+While spatial metrics describe observed areas, temporal
+metrics dictate data freshness and reliability, making them
+critical for persistent monitoring. Consequently, this study
+prioritizes Age of Information (AoI) as the primary per-
+formance indicator. AoI explicitly quantifies temporal gaps,
+ensuring that bounding its maximum value across Regions of
+Interest (RoIs) guarantees no critical infrastructure remains
+uninspected beyond safe operational limits. Inter-Visit Time
+(IVT) serves only as a supplementary diagnostic metric.
+E. Operational Environment and Wind Farm Topology
+To maximize the practical applicability of our study, the
+simulation environment is modeled after a representative
+offshore wind farm topology. Consequently, the operational
+workspace is defined as an asymmetric trapezoidal polygon
+(with maximum spans of approximately 7.9 km by 7.7 km)
+encompassing 13 turbine foundations explicitly designated as
+our Regions of Interest (RoIs).
+F. System Constants and Optimal Baselines
+To isolate the steady-state performance of the evaluated
+trajectory algorithms, several environmental and mission pa-
+rameters are fixed to their optimal baselines:
+• Initial State & Infrastructure: AUV starting positions
+are pre-computed, and a fixed, heuristically optimized
+acoustic beacon layout is assumed.
+• Kinematics & Environment: AUV surge speed is held
+constant at 1.3 m/s with ambient ocean currents ranging
+from 0.1 m/s to 0.3 m/s.
+G. Control Variables (Parameters)
+Our experimental matrix explicitly evaluates combinations
+of the following parameters:
+• Trajectory Strategy (T ): Deterministic (Lawnmower),
+Stochastic (Biased Random Walk), and Coordinated
+(Voronoi tessellation).
+• Fleet Size (K): Scaled incrementally from 6 to 10
+homogeneous vehicles.
+• RoI Prioritization Schema: Uniform workspace cover-
+age vs. targeted inspection of specific turbine foundations.
+IV. TRAJECTORY GENERATION STRATEGY
+A. Notation and Information state assumption
+Let pk(t) = [xk(t), yk(t)] denote the current position vector
+of the k-th AUV time t and let δ represent a constant scalar
+distance covered in a single decision step.
+To isolate the influence of trajectory geometry on temporal
+coverage and cost optimization, this study assumes periodic,
+error-free state synchronization among the fleet within a lim-
+ited communication range, isolating the effect of trajectory
+geometry from communication uncertainty. At any decision
+time t, the k-th AUV possesses a local information state Xk,
+defined as:
+Xk =
+
+Hk, Pneighbors, B, Vvisits
+	
+(3)
+where Hk represents the discrete history of the vehicle’s
+own past positions, Pneighbors contains the current estimated
+positions of other AUVs within the acoustic modem range, B
+is the map of all acoustic beacons, and Vvisits is a memory
+structure logging the exact timestamp of recent inspections
+at target infrastructure (e.g., wind turbines). To enable de-
+centralized coordination, the AUV fleet relies on Medium
+Frequency (MF) acoustic modems. While theoretical limits
+may be higher, the shallow-water environment and active
+offshore infrastructure introduce severe multipath propagation
+and ambient acoustic noise. The reliable communication radius
+is bounded to Rcomm = 1500 m, aligning with the empirical
+performance of industry-standard equipment [14].
+B. Stochastic exploration (biased random walk)
+To determine its next waypoint, the AUV chooses from M
+uniformly distributed candidate positions located at a distance
+δ. The discrete set of available heading angles is defined as:
+Θ =
+n
+θj | θj = j 2π
+M , j ∈{1, . . . , M}
+o
+(4)
+For each potential direction θj, the predicted AUV position is:
+ˆpk,j = pk(t) +
+δ cos θj
+δ sin θj
+
+.
+(5)
+For every ˆpk,j its viability is calculated with score function.
+Score function evaluates each ˆpk,j value as a linear combina-
+tion of M independent bias criteria:
+S(θj) =
+M
+X
+m=1
+wm · Bm(ˆpk,j, Xk),
+(6)
+
+
+where wm is weight of m-th bias.
+P(θj) =
+exp
+
+S(θj)
+τ
+
+PM
+m=1 exp
+
+S(θm)
+τ
+,
+(7)
+Probability of θj direction is modeled using Softmax function,
+where τ > 0 is a temperature parameter balancing stochastic
+diversity and bias-driven exploitation.
+C. Deterministic lane-based coverage (lawnmower patterns)
+As a standard for subsea inspections, the deterministic lawn-
+mower strategy is evaluated. In this approach, the operational
+space is partitioned into N equal sub-regions assigning a
+disjoint operational zone to each AUV. The trajectory for the k-
+th AUV is generated offline as a sequence of waypoints instead
+of dynamically looking for next move or direction. It is impor-
+tant to distinguish between trajectory tracking and trajectory
+generation. While the vehicle corrects its physical location
+using acoustic beacons, the sequence of target waypoints is
+entirely decoupled from the vehicle’s real-time information
+state. The AUV only alters its global path to maintain selected
+waypoints, but it does not respond to growing localization
+uncertainty. In acoustically sparse regions, the AUV’s inability
+to autonomously seek triangulation causes navigational drift
+and compromises temporal coverage.
+D. Partition based strategies (biased Voronoi tessellation)
+The advantage of partition-based strategies is the spatial
+decoupling. By assigning each AUV its own dynamic region
+of responsibility (Voronoi cell), the algorithm enforces the
+division of labor and prevents more than one AUV to explore
+the same region in the same moment. The Voronoi cell Ωk
+assigned to the k-th AUV is defined as the set of all points
+q = (x, y) that are strictly closer to pk(t) than to any
+other AUV’s position pj(t) currently visible in communication
+range:
+Ωk = {q | ||q −pk(t)|| < ||q −pj(t)||,
+∀k̸ = j, |pk(t) −pj(t)| < Rcomm}
+(8)
+Standard CVT algorithms eventually cause AUVs to stag-
+nate at their cell centroids, halting continuous coverage. To
+overcome this stagnation, the proposed algorithm abandons
+moving towards center of mass. Instead, it leverages the same
+point evaluation function S(q) introduced in the stochastic
+strategy. In this deterministic approach, the k-th AUV performs
+a discrete grid search within a local search horizon in its cell
+Ωk to identify the target point q∗
+k that yields the maximum
+score, and satisfies the condition:
+S(q∗
+k, Xk) = max
+q∈Ωk S(q, Xk)
+(9)
+Once the most desirable point q∗
+k is identified, the AUV per-
+forms a step toward it. To provide a mechanism for escaping
+local utility extrema, the sequential waypoint ˆpk is determined
+via a piecewise function:
+ˆpk =
+(
+pk(t) + δ
+q∗
+k−pk(t)
+||q∗
+k−pk(t)||
+if ||q∗
+k −pk(t)|| > ϵ
+pk(t) + δminurand
+otherwise
+(10)
+where ϵ is the minimal distance threshold (e.g., 0.1 m) below
+which the AUV is considered to have reached the target point,
+urand is a uniformly sampled random unit vector, and δmin
+represents a fixed minimum step size. This conditional logic
+ensures the AUV maintains momentum and keeps exploring
+even when centered directly over a local utility peak.
+E. Kinematic Constraints and Collision Avoidance
+To ensure kinematic realism and accurate energy modeling,
+AUVs physically decelerate during sharp maneuvers. The
+actual step size δactual is dynamically scaled based on the
+required heading change ∆θ:
+δactual = δmax
+
+ηmin + (1 −ηmin)1 + cos(∆θ)
+2
+
+(11)
+where ηmin defines the minimum velocity factor. Furthermore,
+a deterministic low-level obstacle avoidance layer prevents
+collisions and deadlocks. If safety margins are violated, the
+AUV sequentially halves its speed, applies a 45◦right-hand
+steering rule, or executes stochastic micro-displacements to
+find a safe vector.
+F. Biases and Implementation Constraints
+1) Kinematic Momentum: To prevent twisting movements,
+the momentum bias rewards candidate points that align with
+the AUV’s current velocity vector. It is calculated as the cosine
+similarity between the previous movement step vprev and the
+proposed direction q −pk(t):
+Bmom(q) =
+vprev · (q −pk(t))
+||vprev|| ||q −pk(t)||
+(12)
+2) Swarm Dispersion: Applied exclusively in the Random
+Walk strategy (due to the lack of Voronoi boundaries), this bias
+promotes spatial distribution. It computes a cumulative escape
+vector⃗edisp away from all neighbors within the communica-
+tion range and rewards candidate directions aligned with this
+escape vector via cosine similarity:⃗
+edisp =
+X
+j∈Nk
+(pk(t)−pj(t)),
+Bavoid(q) =⃗
+edisp · (q −pk(t))
+||⃗edisp|| ||q −pk(t)||
+(13)
+,where Nk is a list of neighbors within Rcomm.
+3) Transponder Localization & Triangulation: To maintain
+the AUV within acoustically observable areas, the algorithm
+utilizes directional pull vectors. The patrol bias pulls the
+vehicle toward the nearest transponder (ignoring the most
+recently visited one to enforce continuous movement). Let
+Ppatrol = pb nearest −pk(t) be the pull vector toward the
+closest valid beacon:
+Bpatrol(q) =
+Ppatrol · (q −pk(t))
+||Ppatrol|| ||q −pk(t)||
+(14)
+Similarly, if the AUV detects fewer than 3 beacons, a triangu-
+lation bias calculates the spatial centroid ptri of all currently
+visible beacons. It generates a pull vector Ptri = ptri −pk(t)
+to promote entry into high-accuracy zones:
+Btriang(q) =
+Ptri · (q −pk(t))
+||Ptri|| ||q −pk(t)||
+(15)
+
+
+4) Cyclic Target Inspection: For scenarios demanding per-
+sistent monitoring of specific targets (e.g., wind turbines), a
+temporal cycle mechanism is introduced. Instead of permanent
+attraction, a target Tk is considered active only if the time
+elapsed since the last visit exceeds a defined tcooldown. Let
+Pturb = Tactive nearest −pk(t) be the pull vector toward the
+closest active target:
+Bturb(q) =
+Pturb · (q −pk(t))
+||Pturb|| ||q −pk(t)||
+(16)
+5) Memory Penalty: Discourages the AUV from revisiting
+its recently traversed path to maintain forward exploration
+momentum. It applies an exponentially decaying penalty based
+on the vehicle’s recorded position history Hi, capped at a
+normalized minimum of −1.0:
+Bhist(q) = max
+ 
+−1, −
+X
+h∈Hi
+exp
+
+−||q −h||
+λfalloff
+!
+(17)
+G. Hyperparameter Tuning
+The overall performance of the trajectory strategies relies on
+the weights (wm) assigned to each bias function, as well as
+internal parameters (e.g., Tcooldown, λfalloff). These parameters
+are tuned to be as effective as possible offline using the Tree-
+structured Parzen Estimator (TPE) algorithm via the Optuna
+framework.
+For a single simulation run, the objective function strictly
+penalizes unachieved spatial coverage while minimizing the
+Age of Information (AoI):
+L(w) = γaoi · AoI + γcov · max(0, 100 −Cactual)2
+(18)
+where AoI is the mean Age of Information across the grid,
+Cactual ∈[0, 100] is the achieved coverage percentage, and
+γaoi, γcov are scaling multipliers.
+To prevent the optimizer from overfitting the weights wm
+to a single environmental disturbance, the objective function
+is evaluated stochastically. For every hyperparameter trial, the
+simulation is executed across a set of independent random
+seeds S, each generating unique ocean current distributions.
+The final loss is the expected value across all seeded environ-
+ments:
+JOptuna(w) = 1
+|S|
+X
+s∈S
+Ls(w).
+(19)
+H. Odometry Tracking with Partial Acoustic Assimilation
+To address sparse acoustic updates efficiently, we replace
+complex full-state EKFs with a heuristically scaled assimila-
+tion filter. The AUV’s internal dead-reckoning fuses a compass
+(3◦noise) and DVL (2% velocity error, 5% current error) [10],
+[16]. The state covariance is updated based on the number of
+visible beacons (n):
+Case 1 (n ≥3): Full triangulation overrides the internal
+estimate and resets variance to a minimal baseline.
+Case 2 (n = 2): The state is corrected using a distance-
+dependent measurement variance R = (σ0 +β ·davg)2. Based
+on typical LBL accuracy [10], [16], the baseline resolution is
+σ0 = 0.5 m, while β = 0.005 accounts for acoustic attenuation
+over long ranges [17].
+Case 3 (n = 1): A synthetic measured point is created
+by projecting scalar distance along the compass vector. To
+maintain filter consistency under weak observability, severe
+covariance inflation (Rinflated ≈64·Rbase) is strictly applied
+before the Kalman update [17].
+V. OPTIMAL ACOUSTIC INFRASTRUCTURE PLACEMENT
+The spatial arrangement of acoustic transponders dictates
+the localization accuracy of the fleet, which directly impacts
+the drift and temporal coverage metrics. Therefore, the place-
+ment of K beacons is formulated as an optimization problem
+bounded by the infrastructural map limits.
+1) Objective Function and CRLB: Unlike idealized models
+that strictly require triangulation from three sources, state-of-
+the-art navigation filters can assimilate partial updates. Thus,
+our layout optimizer deliberately rewards partial spatial cov-
+erage to force the expansion of the acoustic network towards
+the edges of the operational space.
+Let ρ1, ρ2, and ρ3 denote the ratio of the discrete map grid
+covered by at least one, two, and three beacons, respectively.
+The optimal layout is determined by minimizing a composite
+cost function Jtotal:
+Jtotal = Jgeom + Jcrlb −Jcov + Jbias
+(20)
+Due to the complex objective landscape, a Differential
+Evolution (DE) metaheuristic is employed to minimize Jtotal,
+defined by the following components:
+• Coverage Reward (Jcov): Jcov = α1ρ1 + α2ρ2 + α3ρ3.
+Heavily weighting ρ2 maximizes usable acoustic area
+without unnecessary central clustering.
+• Geometric Dilution & CRLB (Jcrlb): Sums the mean
+and 90th percentile of the Cram´er-Rao Lower Bound trace
+(evaluated for ≥2 beacons) to severely penalize collinear
+arrangements.
+• Hard Geometric Constraints (Jgeom): Applies linear
+penalties for inter-beacon distances below 0.8 · Rbeacon
+to prevent redundant clustering while ensuring sufficient
+acoustic overlap [15]. It also restricts 3-beacon intersec-
+tion angles to [45◦, 135◦] for robust triangulation.
+• Center Bias (Jbias): A soft regularization term pulling
+the acoustic grid toward the map center.
+2) Transponder Range: Infrastructure is modeled using
+Medium Frequency (MF) LBL transponders. Reflecting their
+typical robust performance bounds [16], the maximum trian-
+gulation range is strictly limited to Rbeacon = 2000 m for a
+realistic deployment strategy.
+VI. METHODOLOGY OF EXPERIMENTS
+A. Economic and Efficiency Evaluation
+To evaluate the economic trade-offs of different configura-
+tions, we define the life-cycle cost function (Φtotal) and the
+Monitoring Efficiency Index (Ψ):
+
+
+(a) Biased random walk, global profile.
+(b) Voronoi-based, global profile.
+(c) Lawnmower, global profile.
+(d) Biased random walk, turbine inspection
+profile.
+(e) Voronoi-based, turbine inspection profile.
+(f) Lawnmower, turbine inspection profile.
+Fig. 1: Representative fleet trajectories (N = 8 AUVs) for all three evaluated strategies under both operational profiles. Top
+row: global workspace coverage profile. Bottom row: turbine inspection profile. Columns correspond to biased random walk
+(left), Voronoi-based (center), and lawnmower (right) strategies. Black dots indicate turbine foundation locations. Pink shaded
+circles indicate acoustic beacon coverage ranges.
+Φtotal = (K ·15000+B ·18000)+Nmissions ·(Ep ·ce) (21)
+where K and B denote the number of AUVs and acoustic
+beacons, with unit costs of $15,000 and $18,000, respectively.
+Nmissions is the estimated lifecycle mission count, Ep is the
+Energy Proxy, and ce = 0.001 scales the kinematic effort to
+subsea energy lifecycle costs.
+To quantify the performance return on financial investment,
+we introduce the Monitoring Efficiency Index (Ψ):
+Ψ = Φtotal · AoI
+10 · Cactual
+(22)
+where AoI is the mean Age of Information and Cactual
+is the achieved coverage percentage. Minimizing Ψ identifies
+configurations that yield the highest monitoring quality per
+dollar spent. (Divided by 10 for clearer results).
+B. Simulation Environment and Hydrodynamic Modeling
+To maintain computational tractability while preserving the
+topological complexity of the reference project of offshore
+wind farm, physical dimensions were downscaled by a factor
+of 0.1.
+Ocean currents are dynamically modeled using the 2D
+Shallow Water Equations over discrete steps (∆t = 30.0 s).
+The numerical scheme explicitly incorporates Coriolis forces,
+linear bottom friction, and stochastic surface wind perturba-
+tions.
+Operating within this environment, the AUV sensory foot-
+print is modeled as a deterministic disc. The effective radius is
+set to 100 m for global workspace exploration, and deliberately
+constrained to 50 m for targeted infrastructure inspection to
+reflect the higher resolution required for structural anomaly
+detection [18].
+VII. RESULTS AND DISCUSSION
+A. Trajectory Characterization
+Fig. 1 contrasts representative fleet trajectories (N
+=
+8). While baseline behaviors are evident under the global
+workspace profile—with Voronoi maintaining strict spatial
+separation and lawnmower executing systematic parallel
+lanes—the turbine inspection profile reveals pronounced be-
+havioral divergence. Adaptive strategies (Voronoi and random
+walk) successfully cluster around the targeted foundations,
+whereas the deterministic lawnmower strategy suffers from
+
+
+(a) Lawnmower, K = 1: coverage plateaus at 43 %, AoI grows
+linearly.
+(b) Lawnmower, K = 6: coverage reaches 94 %, AoI growth
+substantially reduced.
+(c) Voronoi-based, K = 1: coverage reaches 90 %, AoI comparable
+to K = 6 configuration.
+(d) Voronoi-based, K = 6: coverage reaches 96 %, AoI marginally
+lower than at K = 1.
+Fig. 2: Area coverage and mean AoI for lawnmower (top) and Voronoi-based (bottom) strategies under sparse (K = 1) and
+dense (K = 6) infrastructure (N = 8 AUVs, global profile).
+severe navigational degradation, deviating significantly from
+its planned inspection paths.
+B. Impact
+of
+Localization
+Infrastructure
+and
+Saturation
+Thresholds
+Figs. 2 illustrate the contrasting sensitivity of the lawn-
+mower and Voronoi-based strategies to acoustic infrastructure
+density. At K = 1, lawnmower position RMSE grows to ap-
+proximately 350 m, rendering the precomputed lane structure
+ineffective and limiting area coverage to below 30% regardless
+of fleet size. At K = 6, structured lane coverage is restored,
+with coverage exceeding 90%. The Voronoi-based strategy,
+by contrast, maintains RMSE below 20 m and stable area
+coverage across all tested beacon counts.
+Further simulations quantify this divergence across the full
+beacon range (K ∈{1, . . . , 6}, N = 8). A clear saturation
+threshold emerges at K = 3 for both Voronoi-based and
+random walk strategies: beyond this point, additional beacons
+yield marginal improvements in AoI and RMSE. For lawn-
+mower, no saturation is observed — coverage and AoI improve
+monotonically across the full tested range. It is also noted that
+random walk IVT remains low across all beacon counts despite
+area coverage not exceeding 65%, confirming that IVT is an
+unreliable indicator of monitoring quality when interpreted in
+isolation from spatial coverage data.
+C. Comparative Strategy Analysis — Global Profile
+Fig. 3 presents a direct performance comparison of all three
+strategies under a representative mid-range configuration (N =
+8, global profile, K = 4). Voronoi-based achieves the lowest
+mean AoI of approximately 17500 s at t = 52000 s, compared
+to approximately 26000 s for lawnmower and 32000 s for
+random walk — a reduction of 33 % and 45 % respectively.
+Concurrently, lawnmower position RMSE reaches 140 m,
+while both Voronoi-based and random walk maintain RMSE
+below 20 m after t = 38000 s.
+Despite achieving comparable area coverage to Voronoi-
+based (≈87 % vs 90 %), lawnmower exhibits larger AoI
+growth, confirming that spatial coverage alone does not imply
+temporal coverage quality. The energy proxy Ep reveals an
+expected inverse relationship between energy consumption and
+localization dependence: lawnmower consumes 195,318 mAh
+against 301,770 mAh for Voronoi-based, reflecting the higher
+kinematic effort of adaptive replanning. This energy overhead
+is offset by the substantially superior temporal coverage, as
+captured by Ψ in Section VII-F.
+D. Comparative Strategy Analysis — Turbine Inspection Pro-
+file
+Fig. 4 presents strategy performance under the turbine
+inspection profile (N = 8, K ∈{1, . . . , 6}). The behav-
+ioral divergence between strategies is more pronounced than
+in the global profile. Voronoi-based achieves near-complete
+turbine coverage across all beacon counts, with a dramatic
+AoI reduction as beacon count increases — a effect driven by
+improved dead-reckoning correction in proximity to turbine
+structures used as sonar landmarks. Random walk maintains
+85–90 % turbine coverage even at K = 1, demonstrating ro-
+bust fallback behavior under sparse infrastructure. Lawnmower
+coverage collapses below 20 % at K = 1 and recovers only
+
+
+Fig. 3: Comparative performance of all three strategies (N = 8, global profile, K = 4): (a) area coverage, (b) mean AoI,
+(c) mean IVT, (d) position RMSE, (e) total battery consumption, (f) network connectivity. Voronoi-based achieves the lowest
+mean AoI (≈700 s) with RMSE below 20 m. Lawnmower exhibits comparable area coverage but with unbounded AoI growth
+and eposition drift exceeding 140 m.
+at K ≥4, where it becomes competitive due to its ability to
+precisely follow perimeter inspection paths without redundant
+waypoints.
+The energy distribution across turbine foundations further
+differentiates the strategies. Voronoi-based and random walk
+both exhibit uniform visitation across all 13 turbines, while
+lawnmower shows disproportionate energy concentration on
+a subset of foundations due to navigational drift — leaving
+some turbines entirely unvisited at low beacon counts. This
+confirms that for targeted inspection tasks under sparse infras-
+tructure, adaptive strategies provide substantially more reliable
+coverage guarantees than deterministic approaches, regardless
+of fleet size.
+E. Fleet Size Scalability
+Fleet scalability results for the global profile (K = 4,
+N ∈{6, 8, 10}), as shown in Fig. 6, confirm that Voronoi-
+based coverage scales consistently with fleet size across all
+beacon counts, with each additional AUV providing meaning-
+ful AoI reduction. Diminishing returns become visible beyond
+N = 8, where coverage curves begin to cluster, suggesting that
+workspace density rather than fleet size becomes the binding
+constraint at this scale.
+Lawnmower fleet scaling is strongly mediated by beacon
+count. At K = 1, adding AUVs provides negligible im-
+provement — all fleet sizes achieve 25–30 % coverage —
+confirming that navigational drift, not fleet density, is the
+binding constraint for deterministic strategies under sparse
+infrastructure. At K
+≥4, lawnmower scales effectively,
+achieving near-complete workspace coverage at N = 10.
+Random walk coverage scales moderately with fleet size but
+remains below 65 % across all tested configurations, rein-
+forcing its unsuitability for global workspace coverage tasks
+regardless of fleet size or beacon count.
+F. Lifecycle Cost Analysis
+Fig. 5 presents the Monitoring Efficiency Index Ψ across
+all tested fleet and infrastructure configurations. Voronoi-based
+consistently achieves the lowest Ψ across all configurations,
+with values remaining stable across beacon counts — confirm-
+ing that its temporal coverage quality is largely independent
+of infrastructure investment beyond the K = 3 saturation
+threshold. Random walk Ψ increases substantially with beacon
+count, indicating poor return on infrastructure investment.
+Lawnmower Ψ improves with beacon count but remains higher
+than Voronoi-based across all configurations.
+To quantify the economic advantage of coordinated trajec-
+tory design, two representative scenarios are evaluated under
+sparse-to-moderate infrastructure:
+• Scenario 1 (K = 2): A large lawnmower fleet (N = 10)
+incurs a lifecycle cost of $23.0M, compared to $14.0M
+for a reduced Voronoi-based fleet (N = 6) — a reduction
+of 39.1 %.
+• Scenario 2 (K = 3): A large lawnmower fleet (N =
+10) incurs $24.6M, compared to $13.3M for a reduced
+Voronoi-based fleet (N = 6) — a reduction of 46.0 %.
+
+
+Fig. 4: Beacon scalability analysis across all three strategies (N = 8, turbine inspection profile K ∈{1, . . . , 6}).
+Fig. 5: Monitoring Efficiency Index Ψ across all fleet
+and infrastructure configurations. Voronoi-based consistently
+achieves the lowest Ψ, remaining stable across beacon counts.
+A reduced Voronoi-based fleet (N = 6) achieves 39–46 %
+lower lifecycle cost than a larger lawnmower fleet (N = 10)
+at K ∈{2, 3}.
+These results directly validate the central hypothesis of this
+work: under sparse-to-moderate localization infrastructure, a
+coordinated partition-based strategy operating with a reduced
+fleet achieves superior temporal coverage at 39–46 % lower
+lifecycle cost compared to a larger deterministic fleet.
+VIII. DISCUSSION
+1) Strategy Selection Guidelines: The results establish clear
+operational guidelines for strategy selection based on mission
+profile and available infrastructure. For global workspace
+coverage under any beacon count, Voronoi-based partitioning
+provides the most reliable temporal coverage guarantees, with
+performance largely decoupled from localization accuracy
+beyond certain threshold. The biased random walk serves as
+a viable fallback under severely constrained infrastructure,
+particularly for turbine inspection tasks where its stochastic
+exploration achieves 85–90 % target coverage even at K = 1.
+The lawnmower strategy is only recommended when two con-
+ditions are simultaneously satisfied: dense acoustic infrastruc-
+ture and a requirement for near-complete workspace coverage
+or full turbine perimeter inspection, where its deterministic
+lane structure provides a systematic advantage.
+2) Localization Investment Guidelines: A key practical
+finding of this work is that infrastructure investment beyond
+the certain threshold yields diminishing returns for adaptive
+strategies. For operators deploying Voronoi-based or random
+walk fleets, increasing beacon count beyond a certain threshold
+provides marginal AoI improvement at substantial additional
+cost. Conversely, for lawnmower deployments, each additional
+beacon provides meaningful performance gains across the full
+tested range, making infrastructure investment more justifiable
+— but the absolute performance still remains inferior to adap-
+tive strategies at equivalent cost. The MEI analysis confirms
+that reducing fleet size and investing in adaptive trajectory de-
+sign yields better cost-performance trade-offs than expanding
+localization infrastructure for deterministic strategies.
+3) Limitations: Several limitations of the current study
+should be acknowledged. First, the simulation environment is
+restricted to a 2D horizontal plane, omitting depth-dependent
+acoustic propagation effects and three-dimensional inspection
+requirements. Second, the fleet is assumed homogeneous,
+whereas real-world deployments may combine vehicles with
+different sensing payloads and kinematic constraints. Third,
+inter-vehicle communication is modeled as periodic and error-
+free within the defined range, abstracting away packet loss,
+latency, and acoustic channel contention that would degrade
+coordination in practice. Finally, the cost model uses fixed
+unit costs and a simplified energy proxy, which may not
+fully capture the operational economics of specific deployment
+
+
+Fig. 6: Fleet’s size scalability analysis across all three strategies (N ∈{6, 8, 10} AUVs, global profile, K = 4)
+scenarios.
+4) Future Work: Future work will extend this framework to
+three-dimensional environments, incorporating depth-varying
+current models and acoustic shadow zones. Heterogeneous
+fleet compositions combining inspection-grade AUVs with
+faster relay vehicles for acoustic communication will be in-
+vestigated. Additionally, the integration of real-time beacon
+placement adaptation — allowing the acoustic infrastructure
+to respond dynamically to observed navigation errors —
+represents a promising direction for further reducing the
+infrastructure requirements of deterministic strategies.
+ACKNOWLEDGMENT
+The authors acknowledge the support of Marek Cygan,
+supervisor of the KN SPA student research group, and Elzbieta
+Jarzebowska, supervisor of the KN BLSPS student research
+group. The authors used ChatGPT (OpenAI) and Gemini
+(Google) for language editing and improving the clarity of the
+manuscript. This work was conducted at the Faculty of Physics
+and the Faculty of Mathematics, Informatics and Mechanics
+of the University of Warsaw.
+REFERENCES
+[1] C. R¨ockmann, S. Lagerveld, and J. Stavenuiter, “Operation and Mainte-
+nance Costs of Offshore Wind Farms and Potential Multi-use Platforms
+in the Dutch North Sea,” in Aquaculture Perspective of Multi-Use Sites
+in the Open Ocean, B. H. Buck and R. Langan, Eds., 2017.
+[2] S. L. Smith, M. Schwager, and D. Rus, “Persistent Robotic Tasks: Mon-
+itoring and Sweeping in Changing Environments,” IEEE Transactions
+on Robotics, 2011.
+[3] N. E. Leonard et al., “Collective motion, sensor networks, and ocean
+sampling,” Proceedings of the IEEE, 2007.
+[4] O. A. Al-Habob et al., “Age-Optimal Information Gathering in Linear
+Underwater Networks: A Deep Reinforcement Learning Approach,”
+2023.
+[5] X. Cao et al., “Joint optimization of AoI and energy for AUV-assisted
+data collection in underwater acoustic sensor networks,” 2023.
+[6] G. Hollinger and S. Singh, “Multi-robot coordination with periodic
+connectivity: Theory and experiments,” IEEE Transactions on Robotics,
+2012.
+[7] X. Zhou et al., “Applications of Voronoi Diagrams in Multi-Robot
+Coverage: A Review,” 2023.
+[8] J. Guo et al., “A Static Area Coverage Algorithm for Heterogeneous
+AUV Group Based on Biological Competition Mechanism,” 2023.
+[9] S. Mao et al., “Cooperative Coverage Control for Heterogeneous AUVs
+Based on Control Barrier Functions and Consensus Theory,” 2023.
+[10] L. Paull et al., “AUV Navigation and Localization: A Review,” IEEE
+Journal of Oceanic Engineering, 2014.
+[11] B. Garau et al., “Path Planning for Autonomous Underwater Vehicles in
+Realistic Oceanic Current Fields: Application to Gliders in the Western
+Mediterranean Sea,” 2005.
+[12] K. Almuzaini and A. V. Savkin, “Trajectory Planning for Autonomous
+Underwater Vehicles in Uneven Environments: A Survey of Coverage
+and Sensor Data Collection Methods,” 2024.
+[13] T. Prestero, “Verification of a six-degree of freedom simulation model
+for the REMUS autonomous underwater vehicle,” Master’s thesis,
+Massachusetts Institute of Technology and Woods Hole Oceanographic
+Institution, 2001.
+[14] L. Freitag, M. Grund, S. Singh, J. Partan, P. Koski, and K. Ball,
+“The WHOI micro-modem: an acoustic communications and navigation
+system for multiple autonomous underwater vehicles,” in Proc. OCEANS
+2005 MTS/IEEE, 2005,
+[15] F. Ferreira, M. Pinto, and A. Matos, “Sensor placement in an irregular
+3D surface for improving localization accuracy using a multi-objective
+memetic algorithm,” Sensors, 2023.
+[16] J. C. Kinsey, R. M. Eustice, and L. L. Whitcomb, “A survey of
+underwater vehicle navigation: Recent advances and new challenges,”
+in IFAC Proceedings Volumes (7th IFAC Conference on Manoeuvring
+and Control of Marine Craft), 2006.
+[17] S. E. Webster, L. L. Whitcomb, and R. M. Eustice, “Advances in Single-
+Beacon One-Way-Travel-Time Acoustic Navigation for Underwater Ve-
+hicles,” The International Journal of Robotics Research, 2012.
+[18] R. B. Wynn et al., “Autonomous Underwater Vehicles (AUVs): Their
+past, present and future contributions to the advancement of marine
+geoscience,” Marine Geology, 2014.

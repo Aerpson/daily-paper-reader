@@ -1,0 +1,89 @@
+{
+  "date": "20261110-20261209",
+  "date_label": "2026-11-10 ~ 2026-12-09",
+  "generated_at": "2026-12-09 07:20:12 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2611.21783v1",
+      "route": "20261110-20261209/2611.21783v1-better-calibrated-better-planned-uncertainty-aware-multi-asv-informative-path-planning-for-oil-spill-monitoring",
+      "title": "Better Calibrated, Better Planned: Uncertainty-Aware Multi-ASV Informative Path Planning for Oil Spill Monitoring",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "coverage-nav"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "多ASV信息路径规划，共享不确定地图在线建图",
+      "first_seen_at": "2026-12-09 07:20:12 UTC",
+      "updated_at": "2026-12-09 07:20:12 UTC"
+    },
+    {
+      "paper_id": "2611.27539v1",
+      "route": "20261110-20261209/2611.27539v1-joint-optimization-of-fleet-size-localization-infrastructure-and-trajectories-for-multi-auv-persistent-monitoring",
+      "title": "Joint Optimization of Fleet Size, Localization Infrastructure, and Trajectories for Multi-AUV Persistent Monitoring",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "coverage-nav"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "多AUV海底监测中的车道式覆盖策略",
+      "first_seen_at": "2026-12-09 07:20:12 UTC",
+      "updated_at": "2026-12-09 07:20:12 UTC"
+    },
+    {
+      "paper_id": "2611.33118v1",
+      "route": "20261110-20261209/2611.33118v1-neural-implicit-representation-for-bathymetry-estimation-using-sidescan-sonar-imagery",
+      "title": "Neural Implicit Representation for Bathymetry Estimation using Sidescan Sonar Imagery",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "coverage-nav"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "基于AUV侧扫声呐影像的水深估计",
+      "first_seen_at": "2026-12-09 07:20:12 UTC",
+      "updated_at": "2026-12-09 07:20:12 UTC"
+    },
+    {
+      "paper_id": "2611.34925v1",
+      "route": "20261110-20261209/2611.34925v1-one-ocean-many-tasks-a-data-grounded-simulation-suite-and-benchmark-for-marine-robotics",
+      "title": "One Ocean, Many Tasks: A Data-Grounded Simulation Suite and Benchmark for Marine Robotics",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "coverage-nav"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "融合测深的海洋仿真与区域扫描任务",
+      "first_seen_at": "2026-12-09 07:20:12 UTC",
+      "updated_at": "2026-12-09 07:20:12 UTC"
+    },
+    {
+      "paper_id": "2612.04979v1",
+      "route": "20261110-20261209/2612.04979v1-offline-to-online-real-time-speed-and-traversability-adaptation-for-global-costmaps",
+      "title": "Offline to Online: Real time Speed and Traversability adaptation for Global Costmaps",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "coverage-nav"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "利用稀疏车载测量在线校正过时全局地图",
+      "first_seen_at": "2026-12-09 07:20:12 UTC",
+      "updated_at": "2026-12-09 07:20:12 UTC"
+    }
+  ]
+}
