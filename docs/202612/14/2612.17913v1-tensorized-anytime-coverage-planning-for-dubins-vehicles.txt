@@ -1,0 +1,577 @@
+Title: Tensorized Anytime Coverage Planning for Dubins Vehicles
+
+URL Source: https://arxiv.org/pdf/2612.17913v1
+
+Published Time: Mon, 14 Dec 2026 01:52:13 GMT
+
+Number of Pages: 18
+
+Markdown Content:
+> Proceedings of Machine Learning Research vol vvv:1–18, 2027
+
+# Tensorized Anytime Coverage Planning for Dubins Vehicles 
+
+Xiong Xiong XIONG .XIONG @POLIMI .IT 
+
+Politecnico di Milano, Milan, Italy 
+
+An T. Le AN @ROBOT -LEARNING .DE 
+
+VinUniversity, Hanoi, Vietnam and TU Darmstadt, Darmstadt, Germany 
+
+Meng Guo MENG .GUO @PKU .EDU .CN 
+
+Peking University, Beijing, China 
+
+Abstract 
+
+Coverage planning for curvature-constrained vehicles requires finding collision-free trajectories that cover target regions under motion constraints. This is computationally challenging because coverage often requires long trajectories, while curvature constraints restrict feasible motion connections. To address this challenge, this paper proposes a GPU-accelerated anytime coverage planner for a Dubins vehicle. The method employs a coverage-state tree with tensorized Dubins and coverage evaluation, enabling efficient multilayer expansion to rapidly find feasible trajectories. Batched joint refinement combines multi-interval replacement and cross-branch reconnection to progressively improve trajectory quality. In partially known environments, the planner supports online replanning by retaining valid search information as new obstacles are discovered. Simulation results demonstrate that the proposed planner finds feasible coverage trajectories up to 428 .1× faster than the fastest corresponding baselines, while reducing the trajectory length required to achieve 99% coverage by 
+
+52 .1% and 32 .3% in the concave and warehouse environments, respectively. 
+
+Keywords: Coverage path planning, GPU computing, anytime planning, Dubins vehicle. 
+
+1. Introduction 
+
+Coverage path planning aims to find collision-free trajectories whose footprints cover a target region, with applications in surveying, infrastructure inspection, and precision agriculture (Galceran and Car-reras, 2013; Papaioannou et al., 2023; Höffmann et al., 2024). Minimum-turning-radius constraints complicate planning (Dubins, 1957; Lewis et al., 2017), while partially known environments require adaptation to newly discovered obstacles (Kan et al., 2020; Ramesh et al., 2024). These challenges motivate methods that can rapidly find feasible coverage trajectories and continuously improve their quality. Existing studies have explored approaches to address these requirements. 
+
+Structured and Online Coverage Planning. Cell decomposition and swath-based methods gen-erate structured coverage paths (Choset, 2001; Mier et al., 2023), while Dubins-based and turn-aware methods account for turning constraints and transition costs (Lewis et al., 2017; Krupke, 2024). For partially known environments, hex-decomposed planning generates Dubins-compatible trajectories (Kan et al., 2020), while OARP-Replan updates coverage plans as obstacles are discov-ered (Ramesh et al., 2024). Although these approaches support coverage and online adaptation, predefined passes or decompositions can restrict trajectory choices in complex environments. 
+
+Sampling-Based Coverage and Inspection Planning. Sampling-based methods explore trajec-tories without predefining the order of coverage passes. Existing approaches incorporate coverage into motion-primitive sampling (Jing et al., 2019; Englot and Hover, 2012), use tree-based search for inspection (Bircher et al., 2017), or select inspection viewpoints through RRT*-based planning and Monte Carlo tree search (Brandt and Grøtli, 2025; Wang et al., 2025). These methods enable flexible coverage, but evaluating numerous motions and their coverage remains computationally expensive.   
+
+> © 2027 X. Xiong, A.T. Le & M. Guo. arXiv:2612.17913v1 [cs.RO] 11 Dec 2026 XIONG LEGUO
+
+Figure 1: Overview of the proposed planner. (a) Coverage in a partially known environment. (b) Tensorized anytime planning with batched search and refinement. (c) Results in different scenarios. 
+
+GPU-Accelerated and Tensorized Motion Planning. GPU-based methods accelerate motion planning through batched computation and collision checking. Group Marching Tree parallelizes sampling-based search (Ichter et al., 2017), while cuRobo accelerates robot motion generation (Sundaralingam et al., 2023). Our earlier work Global Tensor Motion Planning (GTMP) organizes planning operations into GPU tensors over a layered graph (Le et al., 2025), and its anytime extension progressively improves solution quality (Coumar et al., 2026). However, GTMP cannot be directly applied to coverage planning, as the additional coverage of each connection depends on the regions covered by preceding connections. This introduces a sequential dependency in coverage updates, requiring the accumulated coverage of each trajectory to be tracked throughout the search. 
+
+1.1. Our Method 
+
+This paper presents a tensorized anytime coverage planner for a Dubins vehicle. A coverage-state tree is expanded across multiple layers within a single GPU execution, generating many new states through batched evaluation of Dubins connections and footprint coverage. Once a feasible trajectory is found, batched joint refinement evaluates combinations of interval replacements and cross-branch reconnections, getting shorter trajectories that preserve the required coverage. Across all evaluated static environments, the planner finds a feasible trajectory in less than 70 ms. In the concave environment, it achieves a 428 .1× speedup over the fastest baseline and reduces the trajectory distance by 52 .1% relative to the best baseline. In the partially known environment, the planner reduces the coverage distance by 65 .6% compared with the best baseline. Extensions to multi-agent and 3D UAV planning further show the method’s flexibility and potential for broader applications. The contributions are twofold. (i) Tensorized multilayer coverage-state search: A tensorized GPU framework jointly evaluates Dubins connections and footprint coverage, expanding multiple tree layers and generating numerous states within a single GPU execution. Coverage is propagated across layers, enabling parallel exploration despite its sequential dependence. (ii) Batched joint trajectory refinement: An iterative batched strategy combines multi-interval replacements and cross-branch reconnections to generate and evaluate numerous alternative trajectories in parallel. By exploring diverse trajectories, the method reduces the risk of local minima in complex environments, enabling rapid cost reduction and the discovery of high-quality feasible trajectories.    
+
+> 2TENSORIZED ANYTIME COVERAGE PLANNING
+
+2. Problem Formulation 
+
+Consider a Dubins vehicle in a bounded workspace W ⊂ R2. Let O ⊂ W denote the currently observed obstacles, and let Wtarget ⊆ W \ O be the region to be covered. The vehicle state is defined as x ≜ [px, p y, θ ]⊤ ∈ X , where X is the state space, (px, p y) is the planar position, and θ is the heading. With a fixed speed v > 0 and minimum turning radius ρ > 0, the vehicle dynamics are 
+
+˙x =[︁ v cos θ v sin θ vκ ]︁ ⊤ , κ ∈ U ≜ [−ρ−1, ρ −1], (1) where κ is the curvature control input and U is the set of admissible inputs. Let Xfree ⊆ X denote the collision-free state space. At state x, the vehicle covers a region S(x). At each planning update, let x0 ∈ X free be the initial state and Ccov ⊆ W target the target region already covered. For a trajectory π : [0 , T ] → X , the total covered region is defined as 
+
+ξ(π) ≜ Wtarget ∩
+
+⎛⎝Ccov ∪⋃︂  
+
+> t∈[0 ,T ]
+
+S(π(t)) 
+
+⎞⎠ , (2) where T is the trajectory duration. The coverage ratio of trajectory π is r(π) ≜ |ξ(π)|/|W target |,where | · | denotes planar area. Given a required coverage ratio η ∈ (0 , 1] , a trajectory is feasible if it satisfies dynamics in (1), remains in Xfree , and achieves r(π) ≥ η.
+
+Problem 1 (Anytime Coverage Planning) In a partially known environment with currently ob-served obstacles O, given state x0 and current coverage Ccov , target region Wtarget , the goal is to find a feasible trajectory π to cover Wtarget and progressively minimize its length during execution. 
+
+3. Tensorized Anytime Coverage Planning 
+
+The proposed planner combines a coverage-state tree with GPU-based tensor computations to find feasible coverage trajectories and progressively improve their quality. Tensorized Dubins and coverage evaluation supports multilayer tree expansion, while batched joint refinement improves feasible trajectories through coordinated modifications. When new obstacles are observed, the same procedure plans a feasible continuation. The search is represented by a rooted tree T ≜ (V, E),where each edge represents a collision-free Dubins connection. Each node zi ∈ V is represented by 
+
+zi ≜ (xi, Ci, L (πi)) , where xi ∈ X free is the vehicle state and Ci is the accumulated coverage. The trajectory from the root to node i is denoted by πi, and L(πi) is its length. The root is z0 ≜ (x0, C0, 0) .
+
+3.1. Tensorized Coverage-State Tree Search 
+
+The coverage-state tree is expanded through batched Dubins and coverage evaluation, allowing multiple candidate connections to be evaluated in parallel. Since feasible coverage trajectories often require many consecutive connections, the planner further groups successive expansion layers into a single GPU execution to accelerate the search. 
+
+Tensorized Dubins and Coverage Evaluation. At each tree expansion layer, the planner selects up to B tree nodes and samples K states for each selected node. Each selected node is connected to its sampled states through Dubins trajectories, forming up to BK candidate state pairs. For the b-th selected node zb, let ˜︁ xb,k denote its k-th sampled state. To connect each state pair, the planner   
+
+> 3XIONG LEGUO
+
+considers the six Dubins path types {LSL , RSR , LSR , RSL , RLR , LRL } with Na candidate turning radii ar ≥ ρ. Instead of evaluating these connections individually, the selected and sampled states are organized into GPU tensors, allowing the candidate Dubins connections to be computed in parallel, as illustrated in Fig. 2(a). The resulting trajectory lengths are stored in a tensor L:
+
+L(b, k, r, f ) ≜ L(γr,f b,k ), L ∈ RB×K×Na×6 
+
+> ≥0
+
+, (3) where γr,f b,k denotes the Dubins connection from the b-th selected node ( b = 1 , . . . , B ) to its k-th sampled state ( k = 1 , . . . , K ), using the r-th turning radius ( r = 1 , . . . , N a) and f -th path type ( f = 1 , . . . , 6), and L(·) denotes the trajectory length. This allows up to 6BKN a candidate connections to be evaluated in parallel. For each state pair, the shortest collision-free connection ˜︁ γ b,k 
+
+is selected, while pairs without valid connections are discarded. Each valid connection extends the existing trajectory πb, producing ˜︁ π b,k ≜ πb ◦˜︁ γ b,k .
+
+Figure 2: Illustration of tensorized coverage tree search. (a) batched Dubins evaluation, (b) tensorized coverage update, and (c) multilayer tree expansion. To efficiently compute coverage, the tar-get region is represented by a regular grid with spacing h > 0 and grid points Gh ≜
+
+{c1, . . . , c M } ⊆ Wtarget . The number of covered grid points provides a discrete mea-sure of coverage, while the regular grid struc-ture is well suited to tensorized computation. Using the coverage operator in (2), the grid-based coverage of trajectory π is defined as ˆ︁ 
+
+ξh(π) ≜ Gh ∩ ξ(π). The accumulated cover-age stored at node i is therefore Ci ≜ˆ︁ ξh(πi).To evaluate multiple extensions in parallel, the GPU computes the coverage of each candi-date connection and combines it with the ac-cumulated coverage Cb of its selected node through batched tensor operations, as illus-trated in Fig. 2(b): 
+
+C(b, k, m ) ≜{︄ 1, cm ∈ C b ∪ ξ(˜︁ γ b,k ),
+
+0, otherwise , (4) where C ∈ { 0, 1}B×K×M stores the accu-mulated coverage of all candidate trajectories. For each candidate extension (b, k ), the entries of C(b, k, :) indicate which grid points are covered. These points form the updated coverage set ˜︁ Cb,k ≜ {cm ∈ G h : C(b, k, m ) = 1 }. The resulting node is represented by ˜︁ z b,k ≜ (˜︁ xb,k ,˜︁ Cb,k , L (˜︁ π b,k )) . These computations form the BatchedEvaluate 
+
+operation in Algorithm 1. 
+
+Multilayer Tree Expansion. Coverage trajectories often require complex and winding paths to cover the target region. Since each expansion layer extends a trajectory by only one Dubins connection, many successive layers are typically needed to find a feasible solution. Performing these layers separately can introduce considerable computational overhead. To accelerate the search, the planner groups d successive expansion layers into a single GPU execution, as illustrated in Fig. 2(c).    
+
+> 4TENSORIZED ANYTIME COVERAGE PLANNING
+
+Within this execution, newly generated nodes are extended in subsequent layers, while Dubins and coverage evaluation within each layer is performed in parallel. The accumulated coverage is propagated across layers without recomputing the coverage of existing trajectories. A trajectory πi
+
+becomes a candidate solution when |C i| ≥ ⌈ ηM ⌉.
+
+3.2. Batched Joint Trajectory Refinement 
+
+Tree expansion can quickly find feasible trajectories, but further improving them through expansion alone may require substantial additional computation. To improve solution quality more efficiently, the planner performs batched joint trajectory refinement, which includes multi-interval replacement and cross-branch reconnection. As illustrated in Fig. 3, both operations generate multiple candidate trajectory modifications and evaluate them in parallel on the GPU, so that shorter feasible trajectories can be found more efficiently. 
+
+Batched Multi-Interval Replacement. To improve a feasible trajectory, the planner selects several portions of that trajectory and generates alternative connections to replace them, as illustrated in Fig. 3(a). Consider π = γ1 ◦ · · · ◦ γNπ , with segment-boundary states x0, . . . , xNπ , where ◦ denotes trajectory concatenation. For two selected states xi and xj with i < j , an alternative trajectory βn is generated to replace the original portion between them. Each replacement is constructed either as a direct Dubins connection or as a short sequence of Dubins connections through sampled intermediate states. These replacement candidates are evaluated in batches using the tensorized Dubins and coverage computations. 
+
+Figure 3: Illustration of batched joint trajectory re-finement by parallel computing. (a) Multi-interval replacement. (b) Batched cross-branch reconnection. Different combinations of replacements on nonoverlapping trajectory portions gen-erate P complete candidate trajectories ˜︁ π 1, . . . , ˜︁ π P .Their accumulated coverage is evaluated in parallel using the grid-based coverage rep-resentation ˆ︁ ξh, producing a tensor Ccand ∈{0, 1}P ×M :
+
+Ccand (p, m ) ≜{︄ 1, cm ∈ˆ︁ ξh(˜︁ π p),
+
+0, otherwise , (5) where Ccand (p, m ) = 1 indicates that the m-th grid point is covered by candidate trajec-tory ˜︁ π p. To avoid redundant computation, the GPU reuses the stored coverage of unchanged trajectory portions and combines it with the coverage of the new replacement connections in batch form. Candidate lengths are updated by replacing the lengths of the modified por-tions. Only candidates that are shorter and satisfy the collision and coverage constraints are accepted. 
+
+Batched Cross-Branch Reconnection. Multi-interval replacement improves a trajectory locally, but its modifications are still restricted by the chosen replacement intervals. To explore different trajectory structures, the planner therefore performs batched cross-branch reconnection, as illustrated in Fig. 3(b). Suppose that the search has produced multiple feasible trajectories π1, . . . , π Nf . The   
+
+> 5XIONG LEGUO
+
+planner samples P reconnection proposals by selecting pairs of trajectories and choosing one reconnection state on each of them. For a selected pair (πi, π j ), a prefix from πi is connected to a suffix from πj through a Dubins bridge, producing a new candidate trajectory ˜︁ 
+
+π i,j ≜ πpre  
+
+> i
+
+◦˜︁ γ i,j ◦ πsuf  
+
+> j
+
+, (6) where ˜︁ γ i,j is the Dubins connection between the selected reconnection states. 
+
+Algorithm 1: Tensorized Anytime Cov-erage Planning                                                    
+
+> INPUT: z0,O, η, B, K, d
+> OUTPUT: πbest
+> 1T ← ({z0},∅);
+> 2A ← ∅ ,πbest ← ∅ ;
+> 3WHILE coverage incomplete DO
+> 4IF new obstacles THEN
+> 5Update O;
+> 6Remove invalid edges and trajectories;
+> 7H ← BatchedExpand (T, B, K, d );
+> 8T ← T ∪ H ;
+> 9A ← A ∪ { feasible trajectories in H} ;
+> 10 IF A̸ =∅THEN
+> 11 Q ← BatchedRefine (T,A);
+> 12 A ← A ∪ { feasible trajectories in Q} ;
+> 13 πbest ←arg min π∈A L(π);
+> 14 IF execution update THEN
+> 15 πcom ←a safe segment of πbest ;
+> 16 Execute πcom ;
+> 17 Update root and coverage;
+> 18 RETURN πbest ;
+
+The GPU evaluates these reconnection can-didates in parallel, including their trajectory lengths and accumulated coverage. This allows different feasible trajectories to be recombined efficiently, so the planner can explore alterna-tives beyond local segment replacement. A re-connected trajectory is accepted only if it is shorter than the previous trajectory and still sat-isfies the collision and coverage constraints. 
+
+3.3. Anytime Planning and Replanning 
+
+In partially known environments, the planner ex-ecutes a collision-free trajectory segment πcom 
+
+while continuing to optimize the remaining plan through tree expansion and batched refinement. During execution, newly observed obstacles trig-ger map updates, and edges that become invalid are removed from the search tree while the re-maining valid edges are retained. Once πcom 
+
+is selected, the root is updated to the endpoint of πcom and the initial coverage is updated by ξ(πcom ). The planner then repeats this process until the coverage target is reached. Algorithm 1 summarizes this process. Starting from the current root z0 and observed map O,the planner repeatedly expands the search tree through BatchedExpand and improves feasible trajectories through BatchedRefine , which performs batched trajectory replacement and cross-branch reconnection. The newly generated nodes and their parent edges are added to the tree. A segment of the best feasible trajectory is then committed for execution, after which the search root is updated and the expansion and refinement process continues until the coverage target is reached. 
+
+4. Theoretical Analysis 
+
+This section analyzes the computational complexity and theoretical guarantees of the proposed planner. Probabilistic completeness (PC) means that the probability of finding a feasible trajectory approaches one as the search continues, while asymptotic optimality (AO) means that the best feasible trajectory length converges to the optimal value. 
+
+Computational Complexity. Each expansion layer evaluates up to BK connections, considering six Dubins families over Na turning radii and coverage over M target cells. Let Ns denote the maxi-mum number of sampled configurations per connection and Pgpu the number of parallel processing    
+
+> 6TENSORIZED ANYTIME COVERAGE PLANNING
+
+units. Assuming constant-time collision and footprint tests and ideal parallel execution, a d-layer expansion block has an estimated time complexity of O( d + dBKN s(Na + M )/P gpu ), where the first term accounts for the sequential dependencies between expansion layers. For batched trajectory refinement, combining the stored coverage of P candidate trajectories with at most Nπ segments each requires O( P N πM ) work, in addition to the batched motion evaluation. The expansion tensors, stored tree coverage, and refinement coverage tensors require O( BK (Na+M )+ |V| M +( Nf +P )M )
+
+space, excluding temporary evaluation buffers. These bounds characterize the main batched compu-tations rather than the total planning time. 
+
+Probabilistic Completeness and Asymptotic Optimality. Since coverage is evaluated on a discrete grid, the grid resolution affects both PC and AO. For PC, a sufficiently fine fixed grid is required, while AO requires progressively finer grids and motion sampling to approach the continuous optimum. The following results consider static environments. Let Lbest  
+
+> n
+
+denote the shortest accepted trajectory length after n expansion layers, and L⋆ denote the optimal feasible trajectory length. The detailed assumptions and proofs are provided in supplementary materials. 
+
+Theorem 1 (Probabilistic Completeness) If a robustly feasible trajectory exists, then, under the conditions in the supplementary materials, there exists h0 > 0 such that for any fixed grid spacing 0 <h < h 0, Pr( finds a feasible trajectory ) → 1 as n → ∞ .
+
+Theorem 2 (Asymptotic Optimality) Under the conditions in the supplementary, with increasingly fine coverage grids hj ↓ 0, the best feasible trajectory length satisfies Lbest 
+
+> n
+> a.s.
+
+−−→ L⋆ as n → ∞ .
+
+5. Simulation Results 
+
+The proposed planner is evaluated in static and partially known environments against multiple baselines, with additional ablation experiments and extensions to 2D multi-agent and 3D single-UAV coverage. Performance is mainly evaluated using the time to find a feasible trajectory tf and the trajectory length required to achieve 99% coverage L99 . Anytime performance is evaluated by tracking the evolution of the best feasible trajectory cost over computation time. The simulated Dubins vehicle moves at 1 m/s with a minimum turning radius of 2 m and a 0.90 ×
+
+0.64 m body. Coverage is determined by the coverage footprint, while collision checking considers the vehicle body. All experiments require at least 99% coverage of the free target region without collisions. The planner uses a 0.05 m coverage grid to evaluate the coverage value. Experiments run on an Intel Core i9-13900H CPU and an NVIDIA RTX 4060 Laptop GPU with 8 GB memory. 
+
+5.1. Coverage in Static Environments 
+
+The static experiments evaluate the planner’s ability to rapidly find feasible trajectories and improve their quality under different obstacle layouts. Four scenarios with square, triangular, trapezoidal, and rectangular coverage footprints are considered. For quantitative comparison, the proposed planner is compared with IRIS (Fu et al., 2023), Fields2Cover (Mier et al., 2023), RRTOT (Bircher et al., 2017), and PCPPTC (Krupke, 2024) in two representative environments: a concave environment with a 
+
+40 × 40 m workspace, target region [5 , 35] 2 m, and a 5 × 5 m square footprint, and a warehouse environment with a 3.125 × 8 m rectangular footprint and target region [4 , 24] 2 m. Figure 4 presents the resulting trajectories compared with baselines and trajectory-length convergence. 
+
+> 7
+
+XIONG LE GUO 10 20 30 10 20 30                               
+
+> Square footprint
+> x (m) y (m)
+> 510 15 20 25 510 15 20 25
+> Triangle footprint
+> x (m) y (m)
+> 510 15 20 25 510 15 20 25
+> Trapezoid footprint
+> x (m) y (m)
+> 510 15 20 25 510 15 20 25
+> Rectangle footprint
+> x (m) y (m)
+> 10 20 30 10 20 30
+> IRIS
+> x (m) y (m)
+> 10 20 30 10 20 30
+> Fields2Cover
+> x (m) y (m)
+> 10 20 30 10 20 30
+> PCPPTC
+> x (m) y (m)
+> 10 20 30 10 20 30
+> RRTOT
+> x (m) y (m)
+> 0.1 110 100 1000 200 500 1000
+> Length (m)
+> 428.1 ×faster
+> Concave environment
+> Ours IRIS Fields2Cover PCPPTC RRTOT
+> 0.1 110 100 300
+> Wall time (s)
+> 75 100 150 200 300 500 1000
+> Length (m)
+> 90.5 ×faster
+> Warehouse environment
+
+(a) Our method across environments and coverage footprints (b) Baselines in the concave environment    
+
+> (c) Trajectory length convergence
+> Concave environment Open environment Maze environment Warehouse environment
+
+Figure 4: Static coverage experiments. (a) Coverage with different coverage footprints. (b) Baseline comparison in the concave environment. (c) Trajectory-length convergence in the two environments. As shown in Table 1, the proposed planner finds feasible trajectories in just 39 ms and 64 ms 
+
+in the warehouse and concave environments, respectively, achieving speedups of 90 .5 and 428 .1×
+
+over the fastest corresponding baselines. The resulting trajectories also achieve substantially shorter coverage lengths, reducing L99 by 32 .3% in the warehouse environment and 52 .1% in the concave environment compared with the shortest qualifying baselines. In contrast, both PCPPTC and RRTOT fail to find feasible trajectories within the time limit in one of the two environments. Table 1: Comparison of planning time, coverage length, and feasibility in the warehouse and concave environments. 
+
+Warehouse environment Concave environment Method tf (s) ↓ L99 (m) ↓ Cov. (%) ↑ Safe tf (s) ↓ L99 (m) ↓ Cov. (%) ↑ Safe Ours 0.039 83 .70 99 .04 Yes 0.064 167 .80 99 .02 Yes IRIS 3.550 237 .60 99 .07 Yes 32 .404 964 .00 99 .01 Yes Fields2Cover 8.639 123 .70 99 .13 Yes 27 .467 350 .50 99 .02 Yes PCPPTC > 300 — — No 335 .414 488 .30 99 .01 Yes RRTOT 197 .044 128 .80 99 .07 Yes > 900 — 91 .60 Yes 
+
+tf : time to find a feasible trajectory; L99 : trajectory length required to achieve 99% coverage; Cov.: coverage percentage. 
+
+The trajectory length convergence curves in Fig. 4(c) further demonstrate the rapid cost reduction achieved by the proposed planner. Most improvements occur during the early planning stage, with the warehouse trajectory reaching its final cost within approximately 1.9 s, while the concave trajectory continues to improve with further computation. These results demonstrate that the planner not only finds feasible trajectories quickly but also efficiently improves their quality as computation proceeds. Furthermore, Fig. 4(a) shows that feasible trajectories are obtained across all four coverage scenarios, including square, triangular, trapezoidal, and rectangular footprints, demonstrating the generality of the proposed method across different footprint geometries and environments. 
+
+8TENSORIZED ANYTIME COVERAGE PLANNING 
+
+5.2. Coverage in Partially Known Environments 
+
+The online experiment evaluates the planner’s ability to maintain executable coverage trajectories as new obstacles are discovered during motion. Only the outer layout of the concave environment is initially known. A 10 m range sensor updates the observed map every 0.1 s, with obstacles occluding regions behind them. Unlike static planning, online replanning is required as newly observed obstacles may invalidate parts of the remaining trajectory. The planner therefore continuously replans and improves the unexecuted portion while the vehicle follows its committed segment, preserving previously completed coverage. Figure 5 shows the online replanning process, the evolution of the estimated trajectory length, and the resulting coverage trajectories compared with baselines OARP (Ramesh et al., 2024), HDCP (Kan et al., 2020), and C* (Shen et al., 2026). (a) t = 8.8 s (b) t = 20.4 s (c) t = 83.0 s (d) Completion          
+
+> 025 50 75 100 125 150 175
+> Execution time (s)
+> 200 240 280 320 360
+> Estimated total length (m)
+> Completion 188.2 s
+> abcd
+> Executed trajectory Previous plan Updated plan Previous-plan collision Observed obstacle Unobserved
+> OARP
+> HDCP
+> C*
+> abc
+
+Figure 5: Online coverage in a partially known environment. Snapshots show the observed maps, executed trajectories, and previous and updated plans at selected times. The curve shows the evolution of the estimated total trajectory length, while baseline coverage trajectories are shown on the right. As shown in Table 2, the proposed planner completes coverage with an executed trajectory of 188 .20 m, reducing the coverage distance by 65 .6% compared with the shortest baseline route. The trajectory achieves 99 .02% coverage and passes the collision checks. Figure 5 illustrates this execution by showing the estimated total trajectory length, computed as the distance already traveled plus the length of the current remaining plan. The selected time points at 8.8, 20 .4, and 83 .0 scorrespond to replanning events, when newly observed obstacles invalidate parts of the previous plan and require replanning. These results demonstrate the effectiveness of the proposed planner in uncertain environments. Despite temporary cost increases caused by newly observed obstacles, batched refinement rapidly reduces the trajectory length, allowing the final result to remain close to that obtained in the static environment. 
+
+5.3. Ablation and Extension 
+
+To evaluate the contributions of the individual components of the proposed planner, an ablation study compares the complete method with three variants: search only, search with multi-interval replace-
+
+9XIONG LE GUO 
+
+Table 2: Comparison in a partially known environment. Figure 6: Refinement ablation in the concave scene. 
+
+Method L99 (m) Cov. (%) Safe Ours 188 .20 99 .02 Yes OARP 546 .39 99 .04 Yes HDCP 882 .70 99 .04 Yes C* 549 .50 99 .02 Yes 0.1 1 10 100 200 350 500 
+
+> Length (m)
+
+Time (s)         
+
+> Proposed method Search + replacement Search + reconnection Search only 30% · 24.7 s 100% · 82.2 s
+> (a) 2D multi-car (b) 3D UAV Observation strength Weak Strong Car 1 Car 2 Car 3
+> 10% · 12.7 s 100% · 127.4 s
+
+Figure 7: Extensions of the proposed method to (a) multi-robot coverage with Dubins vehicles and (b) Coverage by a UAV with three-dimensional motion. ment, and search with cross-branch reconnection. As shown in Fig. 6, both refinement operations accelerate cost reduction compared with search alone. Search with replacement achieves nearly the same initial improvement as the complete method, but eventually stabilizes at approximately 
+
+190 m. In contrast, the complete method continues reducing the trajectory length to approximately 
+
+175 m. This suggests that replacement alone can become trapped in local optima, while cross-branch reconnection enables further improvement by exploring different trajectory structures. Together, the two operations provide rapid initial improvement and better final trajectory quality. To further explore the applicability of the proposed framework, the planner is extended to 2D multi-agent coverage and 3D single-UAV coverage, as illustrated in Fig. 7. In the 2D extension, the target region is first allocated among multiple agents, each of which performs coverage within its assigned region. In the 3D extension, the search is performed over three-dimensional UAV states with curvature constraint, enabling a fixed-wing UAV to plan spatial coverage trajectories around volumetric obstacles. These examples demonstrate the potential of the proposed framework for multi-agent and higher-dimensional coverage tasks. 
+
+6. Conclusion 
+
+This paper addressed efficient anytime coverage planning for Dubins vehicles, where complex coverage trajectories must be generated and improved under motion constraints. To address this challenge, a GPU-tensorized coverage-state tree search was combined with batched joint trajectory refinement. Simulation results show that the proposed planner finds feasible trajectories faster, achieves the required coverage over shorter distances, and supports efficient online replanning, while demonstrating generality across different coverage footprints. Future work includes further extending the framework to multi-agent and 3D coverage planning and validating on physical robotics. 
+
+10 TENSORIZED ANYTIME COVERAGE PLANNING 
+
+Appendix A. Sampling Conditions and Detailed Proofs of the Coverage Guarantees 
+
+Setting and notation. Consider a static planning instance with initial state x0, previously covered region Ccov , target region D ≜ Wtarget , and required coverage ratio η ∈ (0 , 1] . Assume that D
+
+is bounded, has positive area, and has a boundary of zero area, while Ccov ⊆ D is measurable. Let Xfree denote the collision-free configuration space, and let S(x) = p + RθS0 be the footprint at configuration x = ( p, θ ), where S0 ⊂ R2 is bounded and closed. For a trajectory π : [0 , T ] → X free ,the accumulated coverage is ξ(π) ≜ D ∩ (Ccov ∪⋃︁ t∈[0 ,T ] S(π(t))) , and its coverage ratio is r(π) ≜
+
+|ξ(π)|/|D|. Parameterizing a Dubins trajectory by arclength s gives p′(s) = (cos θ(s), sin θ(s)) 
+
+and |θ′(s)| ≤ ρ−1 almost everywhere. Define the state distance 
+
+dX (x, x′) ≜ max {︁ ∥p − p′∥2, ρ d S1 (θ, θ ′)}︁ , (7) where dS1 denotes the smaller angular separation. The Dubins dynamics imply dX (π(s), π (t)) ≤|s − t|. The following guarantees concern continued exploration under this fixed planning instance, as in classical sampling-based planning (Karaman and Frazzoli, 2011). 
+
+Definition 3 (Robustly Feasible Coverage Trajectory) A feasible finite-length trajectory π is ro-bustly feasible if its clearance cπ ≜ inf s dX (π(s), X c
+
+> free
+
+) is positive and there exist δ > 0 and a Jordan-measurable set Kπ ⊆ D satisfying 
+
+Kπ = D or |Kπ| > η |D|, (8) 
+
+such that, for every y ∈ Kπ \ Ccov , some time ty along π satisfies Bδ(y) ⊆ S(π(ty)) . Here Bδ(y)
+
+is the closed disk centered at y. This definition applies to η ∈ (0 , 1] ; for η = 1 , condition (8) 
+
+requires Kπ = D.
+
+Assumption 1 (Persistent Local Exploration) The search includes a local sampling component with range rexp > 0. For any positive-clearance state x and nonempty open set V with V ⊂Xfree ∩ Brexp (x), there exist a neighborhood U of x and pU,V > 0 such that every expansion attempt from a selected node z whose configuration belongs to U satisfies 
+
+Pr( Sn(z) ∩ V̸ = ∅ | F n, z selected ) ≥ pU,V , (9) 
+
+where Sn(z) is its batch of sampled states and Fn is the history preceding that attempt. Every valid prefix generated by this component is retained with its distinct accumulated coverage and receives infinitely many expansion attempts almost surely. The root remains available at each active resolution. The Dubins evaluator includes radius ρ and all six Dubins families, including their degenerate cases. 
+
+Assumption 2 (Sound and Resolution-Complete Validation) Collision checks are sound along complete connections and, through sufficiently fine checks or repeated validation at refined checking resolutions, eventually recognize any positive-clearance connection. Footprint evaluation includes every connection endpoint. The center-based coverage screen uses a threshold ηgrid (h) ∈ (0 , 1] 
+
+with ηgrid (h) → η as h → 0. Every candidate passing this screen is eventually validated using the conservative certificate (11) and is accepted only if it is collision-free and the certificate reaches η.The root is checked at initialization. Refinement does not suspend the scheduled exploration attempts.   
+
+> 11 XIONG LEGUO
+
+Conservative coverage certificate. Let Gh denote the target grid centers and let Qh be all square cells of side length h intersecting D, including boundary cells whose centers lie outside D. For a candidate trajectory σ, let U (σ) be the union of footprints at its sampled configurations, so U (σ) ⊆⋃︁  
+
+> t
+
+S(σ(t)) . Define the remaining target area in cell Q as RQ ≜ Q ∩ (D \ Ccov ), and the certified additional region as 
+
+Vh(σ) ≜⋃︂   
+
+> Q∈Q h:RQ⊆U(σ)
+
+RQ. (10) A consistent convention for cell boundaries makes the RQ disjoint up to zero-area boundaries. The certified coverage ratio is 
+
+rh(σ) ≜ |Ccov | + |Vh(σ)||D| . (11) Only the remaining target portions that are entirely covered by the sampled footprints contribute to Vh(σ). The center-based screen remains the inexpensive test used during GPU search; the certificate is a sufficient condition for continuous coverage feasibility. 
+
+Lemma 4 (The Coverage Certificate Is Sound) For any trajectory σ and grid spacing h > 0, one has rh(σ) ≤ r(σ). In particular, rh(σ) ≥ η implies that the continuous coverage requirement is satisfied. 
+
+Proof For each cell counted in (10), its residual part RQ is contained in U (σ). Consequently, Vh(σ) ⊆
+
+D ∩ U (σ) ⊆ ξ(σ). By construction, Vh(σ) ∩ Ccov = ∅, and the definition of ξ gives Ccov ⊆ ξ(σ).Thus Ccov ∪ Vh(σ) ⊆ ξ(σ). Taking planar areas yields 
+
+|D| rh(σ) = |Ccov ∪ Vh(σ)| ≤ | ξ(σ)| = |D| r(σ). (12) Since |D| > 0, division by |D| establishes the claimed inequality. The feasibility implication follows immediately. This proof does not depend on the value of η or on how accurately grid-center coverage approximates continuous coverage. 
+
+Lemma 5 (Short Dubins Connections Approximate Feasible Motion) Let π be a finite admis-sible Dubins trajectory with positive clearance. For arbitrary pose tolerance τ > 0 and length tolerance ε > 0, there exist a finite sequence of nonempty open neighborhoods U1, . . . , U J ⊂ X free 
+
+with the following property: for every choice xi ∈ Ui, the planner’s shortest valid Dubins connections from x0 through x1, . . . , xJ are collision-free and form a trajectory σ such that 
+
+L(σ) < L (π) + ε, sup 
+
+> t
+
+min  
+
+> 0≤i≤J
+
+dX (π(t), xi) < τ. (13) 
+
+Every required transition also lies within the local sampling range rexp of Assumption 1. 
+
+Proof Let L = L(π). If L = 0 , the root represents π, and the assertion follows without any extension. Otherwise, parameterize π by arclength s ∈ [0 , L ] and fix its positive clearance cπ. Choose a partition 0 = s0 < s 1 < · · · < s J = L with increments ℓi = si −si−1 ≤ ℓ. Since dX (π(s), π (s′)) ≤|s − s′|, every pose on the i-th reference portion lies within distance ℓ of π(si−1). Select ℓ > 0 small compared with cπ, τ , and rexp ; its value fixes the finite number J. Next choose a > 0 so small that 
+
+2Ja < ε, ℓ + ( J + 2) a < min {cπ, τ, r exp }. (14)    
+
+> 12 TENSORIZED ANYTIME COVERAGE PLANNING
+
+Construct reference configurations q0 = x0, . . . , qJ successively: from qi−1 replay the curvature control of π on [si−1, s i] and append a straight motion of length a. The heading of qi equals that of π(si), and the accumulated position displacement satisfies 
+
+dX (qi, π (si)) ≤ ia ≤ Ja, i = 0 , . . . , J. (15) Indeed, replaying the same curvature profile from a state with the same heading translates the original motion without changing its relative geometry, and each appended straight segment adds at most a to the displacement. We next show that the connection persists for an open set of sampled endpoint configurations; this step is needed because random sampling does not generally hit any prescribed configuration exactly. Replay the i-th original control portion from a state near qi−1 and express the desired endpoint, near qi, in the local frame at the end of the replay. The nominal local endpoint is (a, 0, 0) , while a nearby endpoint is (X, Y, ϕ ) with X > 0 and |ϕ| < π/ 2. Consider the cubic graph y = g(x) = Ax 3 + Bx 2 on [0 , X ], where 
+
+A = X tan ϕ − 2YX3 , B = 3Y − X tan ϕX2 . (16) Direct substitution gives g(0) = g′(0) = 0 , g(X) = Y , and g′(X) = tan ϕ, so this graph joins the local endpoint configurations with the correct headings. Traversing the graph forward and reparameterizing it at speed v gives a valid Dubins motion whenever the curvature bound holds. Its curvature and arclength are respectively 
+
+κg(x) = g′′ (x)(1 + g′(x)2)3/2 , L(g) = ∫︂ 
+
+> X
+> 0
+
+√︁ 1 + g′(x)2 dx. (17) As (X, Y, ϕ ) → (a, 0, 0) , one has A, B → 0 and X → a. Hence max x∈[0 ,X ] |κg(x)| → 0
+
+and L(g) → a. Therefore, sufficiently small neighborhoods of the reference endpoints admit a forward, curvature-bounded connection of length strictly less than ℓi + 2 a: first replay the original curvature for ℓi, then traverse this cubic connector. Since this is a feasible bounded-curvature path between the same oriented endpoints, the obstacle-free shortest Dubins connection at radius ρ is no longer than ℓi + 2 a. The Dubins characterization guarantees that such a shortest path belongs to one of the six families considered by the evaluator (Dubins, 1957). It is not necessary to assume that the particular shortest-path family remains unchanged under endpoint perturbations. To verify collision freedom, choose the finitely many endpoint neighborhoods sufficiently small that any sampled parent xi−1 satisfies dX (xi−1, π (si−1)) < (i − 1) a + ν for some arbitrarily small ν > 0. Every pose on any shortest connection of length at most ℓi + 2 a then satisfies, by the triangle inequality and the arclength bound, 
+
+dX (x, π (si−1)) ≤ (i − 1) a + ν + ℓi + 2 a ≤ ℓ + ( J + 1) a + ν < c π. (18) Thus every such shortest connection lies inside Xfree and has a common positive clearance margin. It passes sufficiently fine collision validation, and the planner’s shortest collision-free candidate has length no greater than ℓi + 2 a; the same bound shows that this selected connection also remains collision-free. Summing these bounds yields L(σ) <∑︁ Ji=1 (ℓi +2 a) = L+2 Ja < L +ε. Finally, any pose π(s) lies at distance at most ℓ from one partition endpoint, whose selected sampled configuration differs from it by at most Ja + ν. Shrinking the neighborhoods gives sup s min i dX (π(s), xi) ≤
+
+ℓ + Ja + ν < τ . The same bounds ensure dX (xi−1, xi) < r exp , uniformly for all endpoint choices in the neighborhoods. This proves (13) and the local sampling-range claim.   
+
+> 13 XIONG LEGUO
+
+Lemma 6 (Fine Grids Preserve Robust Coverage) Let π be robustly feasible. For every ε > 0,the neighborhoods of Lemma 5 can be chosen so that every resulting trajectory σ has positive clearance, satisfies L(σ) < L (π) + ε, and passes both the center-based screen and the conservative coverage certificate for every sufficiently small h > 0.
+
+Proof Let (Kπ, δ ) be the coverage witness from Definition 3. Since S0 is bounded, choose R > 0
+
+with S0 ⊆ BR(0) . Fix y ∈ Kπ \ Ccov and the reference pose x = π(ty) satisfying Bδ(y) ⊆
+
+S(x). We first quantify why small pose errors preserve a smaller covered disk. For a nearby configuration x′ = ( p′, θ ′) with dX (x, x′) < τ , the inverse rigid transformations of any z ∈ Bδ/ 2(y)
+
+obey 
+
+∥R−θ′ (z − p′) − R−θ(z − p)∥2 ≤ ∥ p′ − p∥2 + ( R + δ/ 2) dS1 (θ, θ ′)
+
+≤ τ(︃ 1 + R + δ/ 2
+
+ρ)︃ . (19) Choose τ > 0 such that the last expression is smaller than δ/ 2. Because the reference disk Bδ(y)
+
+lies in S(x), the above bound implies Bδ/ 2(y) ⊆ S(x′). Importantly, the same τ works for every y ∈ Kπ \ Ccov ; neither the time ty nor the target point affects the bound. Apply Lemma 5 with this pose tolerance and length tolerance ε. For every such y, some endpoint configuration xi of every resulting trajectory σ is within τ of π(ty). Since endpoint footprints are included in U (σ), we have 
+
+Bδ/ 2(y) ⊆ U (σ), y ∈ Kπ \ Ccov . (20) Now choose h such that √2h < δ/ 2. For any grid cell Q intersecting Kπ \ Ccov , select y ∈
+
+Q ∩ (Kπ \ Ccov ). Every z ∈ Q satisfies ∥z − y∥2 ≤ √2h < δ/ 2, hence Q ⊆ Bδ/ 2(y) ⊆ U (σ).In particular RQ ⊆ U (σ), so Q is certified. Every point of Kπ \ Ccov lies in one of these certified residual cells, which gives Kπ \ Ccov ⊆ Vh(σ). Consequently, 
+
+rh(σ) ≥ |Ccov ∪ Kπ||D| ≥ η. (21) It remains to show that the candidate reaches the center-based screening stage. Let gh(σ) ≜
+
+#( Gh ∩ ξ(σ)) /#Gh denote the grid-center coverage ratio. By (20), every target grid center belonging to Kπ is either in Ccov or in a sampled footprint. Hence gh(σ) ≥ #( Gh ∩ Kπ)/#Gh. If Kπ = D,this lower bound equals 1 ≥ ηgrid (h). Otherwise, Jordan measurability of D and Kπ implies 
+
+lim 
+
+> h→0
+
+#( Gh ∩ Kπ)#Gh
+
+= |Kπ||D| > η. (22) Since ηgrid (h) → η, the screen also passes for all sufficiently small h. Choosing h0 below both the certificate and screening thresholds makes these conclusions hold for every 0 < h < h 0, uniformly over all endpoints selected from the constructed neighborhoods. The sound certificate and the clearance bound from Lemma 5 complete the proof. 
+
+Lemma 7 (Persistent Sampling Reaches the Required Neighborhoods) Under Assumption 1, the search almost surely generates a trajectory through the finitely many neighborhoods of Lemma 5 in their prescribed order. If every connection is valid and the resulting trajectories pass screening and validation, one of them is eventually accepted almost surely.    
+
+> 14 TENSORIZED ANYTIME COVERAGE PLANNING
+
+Proof Let q0, . . . , qJ be the reference configurations constructed in Lemma 5, and let Ui be corresponding geometric neighborhoods. These neighborhoods may be chosen small enough that Ui ⊂ Brexp (qi−1) ∩ X free for i = 1 , . . . , J . For each transition, apply Assumption 1 to the reference parent qi−1 and the nonempty target open set Ui. It supplies a positive lower bound pi
+
+on the conditional probability of sampling Ui whenever the parent lies in a sufficiently small neigh-borhood of qi−1. Because there are only finitely many transitions, the geometric neighborhoods can be shrunk backward from UJ to U1 so that this lower bound is valid for every sampled parent used by the construction, without losing the properties of Lemma 5. Suppose a retained prefix ending in Ui−1 has been generated. Let Fi,m be the event that the first m expansion attempts of this prefix fail to sample Ui. From the conditional probability bound (9), iterated conditioning gives 
+
+Pr( Fi,m | F birth ) ≤ (1 − pi)m −−−−→ 
+
+> m→∞
+
+0, (23) where Fbirth is the history when this prefix was first retained. The prefix receives infinitely many attempts almost surely; hence a successor in Ui is eventually generated with conditional probability one. Lemma 5 ensures that its selected Dubins connection is collision-free and sufficiently short, so it is a valid retained prefix. Starting from the root and applying this argument inductively for i = 1 , . . . , J shows that the entire finite sequence is reached almost surely. Assumption 2 then ensures eventual validation and acceptance whenever the resulting candidate passes its two coverage tests. Independence between samples or between expansion layers is not required. 
+
+Theorem 8 (Probabilistic Completeness) Under Assumptions 1 and 2, if a robustly feasible tra-jectory exists, there is h0 > 0 such that, for any fixed 0 < h < h 0,
+
+Pr( Lbest  
+
+> n,h
+
+< ∞) −→ 1 as n → ∞ , (24) 
+
+where Lbest  
+
+> n,h
+
+is the shortest accepted length after n expansion layers at spacing h, taking value +∞
+
+before the first acceptance. 
+
+Proof Fix a robustly feasible trajectory π. Lemma 5 yields a finite sequence of open endpoint neighborhoods whose Dubins connections have positive clearance. Lemma 6 provides h0 > 0 such that every trajectory generated through those neighborhoods passes both the center-based screen and the conservative certificate for any fixed 0 < h < h 0. Lemma 7 then implies that, under continued exploration at this resolution, a trajectory through all required neighborhoods is generated almost surely. By Assumption 2, its collision and coverage checks succeed and it is eventually accepted. Let Th be the first expansion layer at which a trajectory is accepted; take Th = 0 if the root already passes the checks. The preceding argument proves Pr( Th < ∞) = 1 . The events {Th ≤ n} increase to {Th < ∞} ; hence, by continuity of probability from below, 
+
+Pr( Lbest  
+
+> n,h
+
+< ∞) = Pr( Th ≤ n) −→ Pr( Th < ∞) = 1 . (25) Thus the search is probabilistically complete for every sufficiently fine fixed coverage grid, with no separate argument required at η = 1 .  
+
+> 15 XIONG LEGUO
+
+Theorem 9 (Asymptotic Optimality) Let L⋆ be the infimum of lengths over all continuously fea-sible trajectories. In addition to Assumptions 1 and 2, suppose that for every ε > 0 there exists a robustly feasible trajectory πε with L(πε) < L ⋆ + ε. If searches at coverage spacings hj ↓ 0 are interleaved so that each required level receives infinitely many expansion opportunities, and the shortest accepted trajectory is retained across levels, then 
+
+Lbest 
+
+> n
+> a.s.
+
+−−→ L⋆ as n → ∞ , (26) 
+
+where Lbest  
+
+> n
+
+is the shortest accepted length after n expansion layers across all explored grid levels. 
+
+Proof Fix an arbitrary integer k ≥ 1. By robust near-optimal approximability, select πk such that L(πk) < L ⋆ + 1 /(2 k). Apply Lemma 5 with a length tolerance smaller than 1/(2 k), and then Lemma 6. There exist finite state neighborhoods and h0,k > 0 such that every resulting collision-free Dubins trajectory σk is accepted by the coverage checks for 0 < h < h 0,k and obeys 
+
+L(σk) < L (πk) + 12k < L ⋆ + 1
+
+k . (27) Because hj ↓ 0, choose a resolution level jk with hjk < h 0,k . This level receives infinitely many expansion opportunities, including repeated availability of the root and the required prefixes. Lemma 7 and Assumption 2 therefore imply that an accepted trajectory of length smaller than L⋆ + 1 /k is found almost surely. Denote this event by Ek. For every k, Pr( Ek) = 1 , and countable subadditivity gives 
+
+Pr (︄ 
+
+> ∞
+
+⋂︂ 
+
+> k=1
+
+Ek)︄ = 1 − Pr (︄ 
+
+> ∞
+
+⋃︂ 
+
+> k=1
+
+Eck)︄ ≥ 1 −
+
+> ∞
+
+∑︂ 
+
+> k=1
+
+Pr( Eck) = 1 . (28) On this probability-one event, for every k there is a finite expansion layer nk after which an accepted trajectory of length below L⋆ + 1 /k has been found. Every accepted trajectory satisfies the original continuous collision and coverage constraints by Assumption 2 and Lemma 4, so Lbest  
+
+> n
+
+≥ L⋆. Since the best accepted trajectory is never discarded, the upper bound remains valid at every subsequent layer. Consequently, 
+
+L⋆ ≤ Lbest  
+
+> n
+
+< L ⋆ + 1
+
+k , n ≥ nk. (29) Given any ε > 0, choose k with 1/k < ε . Then for all n ≥ nk, 0 ≤ Lbest  
+
+> n
+
+− L⋆ < ε on the same probability-one event. This establishes Lbest 
+
+> n
+> a.s.
+
+−−→ L⋆ and completes the proof. 
+
+References 
+
+Andreas Bircher, Kostas Alexis, Ulrich Schwesinger, Sammy Omari, Michael Burri, and Roland Siegwart. An incremental sampling-based approach to inspection planning: The rapidly exploring random tree of trees. Robotica , 35(6):1327–1340, 2017. Martin Albertsen Brandt and Esten Ingar Grøtli. Sampling-based 3d aerial inspection path planning. In Proceedings of the 33rd Mediterranean Conference on Control and Automation (MED) , pages 66–71, 2025. Howie Choset. Coverage for robotics: A survey of recent results. Annals of Mathematics and Artificial Intelligence , 31:113–126, 2001.    
+
+> 16 TENSORIZED ANYTIME COVERAGE PLANNING
+
+Sai Coumar, An T. Le, and Zachary Kingston. Anytime global tensor motion planning. arXiv:2608.25830, 2026. Under review. Lester E. Dubins. On curves of minimal length with a constraint on average curvature, and with prescribed initial and terminal positions and tangents. American Journal of Mathematics , 79(3): 497–516, 1957. Brendan Englot and Franz S. Hover. Sampling-based coverage path planning for inspection of complex structures. In Proceedings of the Twenty-Second International Conference on Automated Planning and Scheduling (ICAPS) , pages 29–37. AAAI Press, 2012. Mengyu Fu, Alan Kuntz, Oren Salzman, and Ron Alterovitz. Asymptotically optimal inspection planning via efficient near-optimal search on sampled roadmaps. The International Journal of Robotics Research , 42(4–5):150–175, 2023. Enric Galceran and Marc Carreras. A survey on coverage path planning for robotics. Robotics and Autonomous Systems , 61(12):1258–1276, 2013. Maria Höffmann, Shruti Patel, and Christof Büskens. Optimal guidance track generation for precision agriculture: A review of coverage path planning techniques. Journal of Field Robotics , 41(3): 823–844, 2024. Brian Ichter, Edward Schmerling, and Marco Pavone. Group marching tree: Sampling-based approx-imately optimal motion planning on GPUs. In Proceedings of the 2017 First IEEE International Conference on Robotic Computing (IRC) , pages 219–226. IEEE, 2017. Wei Jing, Di Deng, Zhe Xiao, Yong Liu, and Kenji Shimada. Coverage path planning using path primitive sampling and primitive coverage graph for visual inspection. In Proceedings of the 2019 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , pages 1472–1479, 2019. Xinyue Kan, Hanzhe Teng, and Konstantinos Karydis. Online exploration and coverage planning in unknown obstacle-cluttered environments. IEEE Robotics and Automation Letters , 5(4):5969– 5976, 2020. Sertac Karaman and Emilio Frazzoli. Sampling-based algorithms for optimal motion planning. The International Journal of Robotics Research , 30(7):846–894, 2011. Dominik Krupke. Near-optimal coverage path planning with turn costs. In Proceedings of the Symposium on Algorithm Engineering and Experiments , pages 118–132, 2024. An T. Le, Kay Pompetzki, João Carvalho, Joe Watson, Julen Urain, Armin Biess, Georgia Chalvatzaki, and Jan Peters. Global Tensor Motion Planning. IEEE Robotics and Automation Letters , 10(7): 7302–7309, 2025. Jeremy S. Lewis, William Edwards, Kelly Benson, Ioannis Rekleitis, and Jason M. O’Kane. Semi-boustrophedon coverage with a Dubins vehicle. In Proceedings of the IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS) , pages 5630–5637, 2017.   
+
+> 17 XIONG LEGUO
+
+Gonzalo Mier, Joao Valente, and Sytze de Bruin. Fields2Cover: An open-source coverage path planning library for unmanned agricultural vehicles. IEEE Robotics and Automation Letters , 8(4): 2166–2172, 2023. Savvas Papaioannou, Panayiotis Kolios, Theocharis Theocharides, Christos G. Panayiotou, and Marios M. Polycarpou. Integrated guidance and gimbal control for coverage planning with visibility constraints. IEEE Transactions on Aerospace and Electronic Systems , 59(2):1276–1291, 2023. Megnath Ramesh, Frank Imeson, Baris Fidan, and Stephen L. Smith. Anytime replanning of robot coverage paths for partially unknown environments. IEEE Transactions on Robotics , 40: 4190–4206, 2024. Zongyuan Shen, James P. Wilson, and Shalabh Gupta. C ∗: A coverage path planning algorithm for unknown environments using rapidly covering graphs. IEEE Transactions on Robotics , 42: 1233–1253, 2026. Balakumar Sundaralingam, Siva Kumar Sastry Hari, Adam Fishman, Caelan Garrett, Karl Van Wyk, Valts Blukis, Alexander Millane, Helen Oleynikova, Ankur Handa, Fabio Ramos, Nathan Ratliff, and Dieter Fox. cuRobo: Parallelized collision-free minimum-jerk robot motion generation. arXiv preprint, arXiv:2310.17274, 2023. Yunlong Wang, Shaoke Wan, Rongcan Qiu, and Xiaohu Li. A path planning algorithm for uav 3d surface inspection based on normal vector filtering and integrated viewpoint evaluation. Journal of Field Robotics , 42(6):2561–2579, 2025.

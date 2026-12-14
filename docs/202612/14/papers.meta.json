@@ -1,0 +1,39 @@
+{
+  "label": "2026-12-14",
+  "date": "2026-12-14",
+  "generated_at": "2026-12-14T08:38:21",
+  "count": 2,
+  "papers": [
+    {
+      "paper_id": "202612/14/2612.17913v1-tensorized-anytime-coverage-planning-for-dubins-vehicles",
+      "section": "quick",
+      "title_en": "Tensorized Anytime Coverage Planning for Dubins Vehicles",
+      "authors": "Xiong Xiong, An T. Le, Meng Guo",
+      "date": "2026-12-11",
+      "pdf": "https://arxiv.org/pdf/2612.17913v1",
+      "score": "7.0",
+      "evidence": "任意时间覆盖规划器支持部分已知环境下的在线重规划",
+      "tldr": "针对曲率约束车辆覆盖规划计算量大、长轨迹难以快速求解的问题，本文提出GPU加速的任意时间覆盖规划器，利用张量化Dubins覆盖状态树与批量联合精化快速生成并逐步优化轨迹。该方法在部分已知环境中支持在线重规划，可随环境信息更新调整覆盖路线。实验表明其能高效找到可行覆盖轨迹并持续改进质量。其贡献为自适应覆盖规划提供了可迁移的在线规划框架，但未直接使用声呐测深数据。",
+      "tags": "query:coverage-nav",
+      "abstract_en": "Coverage planning for curvature-constrained vehicles requires finding collision-free trajectories that cover target regions under motion constraints. This is computationally challenging because coverage often requires long trajectories, while curvature constraints restrict feasible motion connections. To address this challenge, this paper proposes a GPU-accelerated anytime coverage planner for a Dubins vehicle. The method employs a coverage-state tree with tensorized Dubins and coverage evaluation, enabling efficient multilayer expansion to rapidly find feasible trajectories. Batched joint refinement combines multi-interval replacement and cross-branch reconnection to progressively improve trajectory quality. In partially known environments, the planner supports online replanning by retaining valid search information as new obstacles are discovered. Simulation results demonstrate that the proposed planner finds feasible coverage trajectories up to 428.1 times faster than the fastest corresponding baselines, while reducing the trajectory length required to achieve 99% coverage by 52.1% and 32.3% in the concave and warehouse environments, respectively.",
+      "source": "arxiv",
+      "selection_source": "fresh_fetch"
+    },
+    {
+      "paper_id": "202612/14/2612.12324v1-seen2map-generative-3d-scene-priors-for-active-mapping",
+      "section": "quick",
+      "title_en": "Seen2Map: Generative 3D Scene Priors for Active Mapping",
+      "authors": "Jiahui Zhang, Feng Qiao, M. Usman Rafique, Yu Zhang",
+      "date": "2026-12-08",
+      "pdf": "https://arxiv.org/pdf/2612.12324v1",
+      "score": "6.0",
+      "evidence": "利用生成先验进行主动覆盖建图视角选择",
+      "tldr": "针对有限移动预算下高效重建未知环境的主动三维建图问题，现有确定性占据预测器会平滑未知几何，导致需缓慢穷举轨迹搜索。本文提出Seen2Map，将部分三维地图编码为共享潜在表示，并沿候选视锥投影特征以仅生成与覆盖评估相关的可见表面，同时借助生成式场景先验选择视角。实验表明该方法在提升探索性能的同时显著降低搜索开销，为未知环境覆盖建图提供了更高效的视角规划思路。",
+      "tags": "query:coverage-nav",
+      "abstract_en": "Active 3D mapping aims to reconstruct an unknown environment efficiently within a limited movement budget. Existing methods rely on deterministic occupancy predictors that smooth over ambiguous unseen geometry, requiring slow and exhaustive trajectory search to compensate for imprecise predictions during early exploration. We present Seen2Map, a framework that improves both exploration performance and efficiency by leveraging generative 3D scene priors for viewpoint selection. Instead of decoding dense 3D volumes for every candidate action, Seen2Map encodes the partial 3D map into a shared 3D latent representation and projects these features along candidate viewing frustums to generate only the visible surfaces relevant to coverage evaluation. By conditioning a rectified-flow model on current map visibility, our approach preserves verified free space and known surfaces while generating plausible 3D surfaces strictly within unobserved regions. Using these generated surfaces, our planner scores consecutive candidate viewpoints by their combined new coverage, selecting complementary moves without costly search. Experiments on indoor and outdoor benchmarks show that Seen2Map outperforms state-of-the-art methods with large gains in early exploration, higher final coverage, and substantially faster online planning.",
+      "source": "arxiv",
+      "selection_source": "fresh_fetch"
+    }
+  ],
+  "errors": []
+}

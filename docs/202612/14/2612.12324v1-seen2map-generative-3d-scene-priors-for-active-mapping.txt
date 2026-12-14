@@ -1,0 +1,2204 @@
+Seen2Map: Generative 3D Scene Priors for Active Mapping
+Jiahui Zhang1
+Feng Qiao2
+M. Usman Rafique3
+Yu Zhang1B
+1Boise State University
+2Washington University in St. Louis
+3Zoox, Inc.
+https://seen2map.github.io
+Figure 1. Rapid early-stage active 3D mapping with Seen2Map. Leveraging generative 3D scene priors, Seen2Map anticipates unseen
+geometry from sparse observations to select informative viewpoints early in exploration. Across diverse scenes, 100-step trajectories and
+surfaces colored by discovery step show that Seen2Map captures most primary structures within steps 0–20 (blue) and 21–50 (green), leaving
+only fine occluded details for later steps (51–70, yellow; 71–100, red). Rightmost panels compare 20-step surface coverage, with red circles
+highlighting regions newly uncovered by Seen2Map over the baseline.
+Abstract
+Active 3D mapping aims to reconstruct an unknown environ-
+ment efficiently within a limited movement budget. Existing
+methods rely on deterministic occupancy predictors that
+smooth over ambiguous unseen geometry, requiring slow
+and exhaustive trajectory search to compensate for imprecise
+predictions during early exploration. We present Seen2Map,
+a framework that improves both exploration performance
+and efficiency by leveraging generative 3D scene priors for
+viewpoint selection. Instead of decoding dense 3D volumes
+for every candidate action, Seen2Map encodes the partial
+3D map into a shared 3D latent representation and projects
+these features along candidate viewing frustums to generate
+only the visible surfaces relevant to coverage evaluation. By
+conditioning a rectified-flow model on current map visibility,
+our approach preserves verified free space and known sur-
+faces while generating plausible 3D surfaces strictly within
+unobserved regions. Using these generated surfaces, our
+BCorrespondence to: Yu Zhang (yzhang@boisestate.edu)
+planner scores consecutive candidate viewpoints by their
+combined new coverage, selecting complementary moves
+without costly search. Experiments on indoor and outdoor
+benchmarks show that Seen2Map outperforms state-of-the-
+art methods with large gains in early exploration, higher
+final coverage, and substantially faster online planning.
+1. Introduction
+In active 3D mapping, an agent incrementally builds a scene
+model by choosing a sequence of camera viewpoints that
+maximizes newly observed surfaces within a movement bud-
+get [23, 48]. Because the true scene geometry is unavailable
+during exploration, choosing where to move next requires an-
+ticipating what lies in the unobserved regions of the current
+map. This is particularly challenging in the early stages of
+mapping, when sparse observations leave most of the scene
+occluded, yet early viewpoint choices largely determine how
+quickly the main structure is uncovered.
+Existing active mapping methods tackle this problem
+1
+arXiv:2612.12324v1  [cs.CV]  8 Dec 2026
+
+
+through deterministic occupancy prediction: SCONE [13]
+and MACARONS [14] regress pointwise occupancy proba-
+bilities for single-view selection, while NextBestPath [22]
+and MAGICIAN [23] extend predicted occupancy, such as
+Imagined Gaussians, to long-horizon trajectory planning.
+However, because many different 3D structures could lie
+behind an occlusion, deterministic predictors average these
+structures together and produce blurry geometry estimates.
+Under sparse early observations, such imprecise predictions
+provide weak guidance for viewpoint selection, forcing plan-
+ners like MAGICIAN [23] to compensate by evaluating hun-
+dreds of candidate views via beam search [46] at every step.
+Meanwhile, generative 3D scene completion models [11,
+31, 34] have shown that diffusion and flow-matching frame-
+works can learn strong structural priors from partial 3D scans
+and predict sharp unseen structures. However, directly apply-
+ing full-scene 3D generation to active mapping is impractical.
+Decoding a dense 3D voxel grid wastes computation on oc-
+cluded or back-facing regions that a candidate camera cannot
+even see, whereas evaluating a viewpoint only requires the
+first surfaces visible within its viewing frustum. Further-
+more, generative predictions for viewpoint planning must
+strictly preserve the free space and surfaces already verified
+by previous sensor measurements.
+In this paper, we present Seen2Map, an active mapping
+framework that uses a generative 3D prior to predict unseen
+surfaces and evaluate candidate viewpoints by the new geom-
+etry they reveal. Rather than reconstructing a complete 3D
+volume for every candidate action, Seen2Map generates only
+the visible surfaces within each candidate viewing frustum
+while preserving all previously measured geometry. Specif-
+ically, we periodically encode the partial truncated signed
+distance field (TSDF) map into a shared 3D latent represen-
+tation and project these features along candidate viewing
+frustums to provide global 3D context without dense decod-
+ing. Conditioned on these projected features and explicit
+TSDF visibility cues from the current map, a rectified-flow
+model [28, 29] keeps verified free space and known surfaces
+fixed while generating new surface predictions strictly within
+unobserved ray intervals.
+To turn these predictions into exploration decisions, our
+planner back-projects them into 3D to identify the new scene
+surfaces each candidate view would uncover. Instead of
+greedy single-view selection, the planner evaluates consecu-
+tive candidate viewpoints by the spatial union of their newly
+covered 3D surfaces, which counts overlapping regions only
+once and favors complementary moves. When multiple pre-
+dictions are drawn for reliability, we compute this 3D union
+on each prediction independently before averaging the re-
+sulting coverage scores, avoiding the geometric blurring of
+averaging 3D structures directly. At each step, the agent
+executes the first viewpoint of the best sequence, updates the
+TSDF map with the real depth measurement, and replans.
+By predicting unseen 3D surfaces even from sparse ini-
+tial views, Seen2Map guides exploration effectively without
+heavy trajectory search. We evaluate Seen2Map on indoor
+Matterport3D [5] and outdoor Macarons++ [23], where it sur-
+passes state-of-the-art methods in surface coverage across the
+entire exploration budget, improving final indoor coverage
+by 38.5% over the strongest baseline. Compared with MAGI-
+CIAN [23] on Macarons++, Seen2Map improves AUC@20
+by 44.0%, evaluates 16× fewer candidate viewpoints per
+step, and reaches 80% surface coverage 2.4× faster.
+Our contributions can be summarized as:
+• Frustum-Guided 3D Prior Projection. We encode the
+partial TSDF map into a shared 3D latent volume and
+project this prior along candidate viewing frustums, avoid-
+ing dense 3D decoding while focusing generation on visi-
+ble surfaces.
+• Map-Constrained Flow Matching for Unobserved Re-
+gions. We ground the generative prior in acquired measure-
+ments by conditioning a rectified-flow model on explicit
+TSDF intervals, locking verified free space and known
+surfaces while predicting new 3D surface intersections
+strictly within unobserved segments.
+• Joint-Coverage Generative Replanning. We introduce a
+closed-loop replanning strategy that evaluates the spatial
+union of newly covered 3D surfaces across consecutive
+viewpoints from generated 3D surfaces, substantially re-
+ducing both viewpoint evaluation cost and overall planning
+time.
+2. Related Work
+Active 3D Mapping and Viewpoint Planning. Active 3D
+mapping aims to select informative viewpoints and trajec-
+tories for efficiently exploring and reconstructing unknown
+environments. Early methods investigated next-best-view
+selection and frontier-based exploration [23, 48], followed
+by receding-horizon and hierarchical planning [1, 3]. Recent
+work also considers information-aware path planning for
+active reconstruction [17].
+Learning-based methods further exploit predictions
+of unobserved geometry to guide viewpoint selection.
+SCONE [13] estimates expected surface coverage from pre-
+dicted occupancy and visibility, while MACARONS [14]
+learns occupancy and coverage through online RGB self-
+supervision. Other approaches evaluate viewpoints through
+radiance-field uncertainty, Fisher information, and geometric
+or learned uncertainty [12, 16, 36, 50, 52]. CONVERGE [7]
+derives a coverage criterion from approximate Fisher in-
+formation, while learned policies and reconstruction- or
+language-guided methods extend viewpoint planning across
+diverse settings [9, 10, 45].
+Trajectory Planning in Active Mapping. Beyond individ-
+ual viewpoint selection, trajectory-level planning considers
+2
+
+
+information acquisition over multiple actions. NextBest-
+Path [22] predicts coverage gains and obstacle information
+for long-term exploration, while MAGICIAN [23] uses Imag-
+ined Gaussians and beam search to plan candidate trajecto-
+ries. Gaussian-based active reconstruction methods further
+integrate viewpoint evaluation with exploration and motion
+planning [6, 18, 25, 43, 47]. Related approaches also ex-
+plore graph-based planning, uncertainty-aware navigation,
+and ergodic trajectory optimization [26, 27, 51].
+Generative 3D Scene Completion. Inferring missing geom-
+etry from partial observations has been studied using implicit
+representations and learned volumetric priors [11, 24, 32,
+37]. Recent generative methods extend these ideas to scene
+synthesis, large-scale 3D completion, and LiDAR generation
+through diffusion-based modeling [2, 30, 35, 40, 44, 49].
+Generative priors have also been applied to completing oc-
+cluded or incomplete scenes [31, 34, 41].
+Novel-view rendering with neural radiance fields and
+Gaussian representations [19, 33] has motivated camera-
+conditioned generative prediction. Recent methods syn-
+thesize unseen views using geometric and camera-pose
+conditioning [4, 21, 38, 39], while SceneCompleter [8],
+MVGD [15], and RnG [42] extend generation to RGB-D
+observations and scene geometry. Building on these ad-
+vances, Seen2Map generates candidate-conditioned first-
+surface depth predictions from a partial TSDF and uses them
+to evaluate joint novel-surface coverage for closed-loop ac-
+tive mapping.
+3. Method
+3.1. Problem Formulation and Overview
+We consider active 3D mapping with a mobile agent that
+acquires depth measurements to maximize scene surface cov-
+erage under a limited step budget. At exploration step t, the
+agent integrates all previously acquired depth measurements
+into a partial truncated signed distance field (TSDF) map Pt,
+which partitions the mapping domain into observed surfaces,
+verified free space, and unobserved regions. Given a set of
+feasible candidate camera poses
+Ct = {c(i)
+t }Nt
+i=1,
+(1)
+the agent must evaluate the unseen 3D surfaces that each can-
+didate pose is likely to reveal. From any fixed camera pose c,
+the observable 3D structure of the scene is fully determined
+by the first-surface intersections D along its viewing frus-
+tum, including rays that do not intersect a surface within the
+sensor range. Because unobserved regions admit multiple
+plausible 3D continuations, we leverage a learned generative
+3D scene prior pθ(D | Pt, c) and draw K stochastic surface
+predictions per candidate view:
+ˆD(k)
+t
+(c) ∼pθ(D | Pt, c),
+k = 1, . . . , K.
+(2)
+As illustrated in Fig. 2, Seen2Map operates in three
+stages at each planning step. First, Frustum-Guided 3D Prior
+Projection uses a 3D variational autoencoder (VAE) [20] to
+encode the partial map Pt into a shared 3D latent volume,
+which is periodically refreshed during exploration and pro-
+jected along the viewing frustum of each candidate pose
+to extract global 3D context without full-scene decoding
+(Sec. 3.2). Second, Map-Constrained Flow Matching uses a
+rectified-flow model [28, 29] conditioned on these frustum-
+projected features and TSDF visibility cues to generate plau-
+sible new 3D surface intersections strictly within unobserved
+ray intervals (Sec. 3.3). This design focuses generation on
+the unobserved first surfaces that govern a viewpoint’s cover-
+age gain, avoiding the computational overhead of completing
+the entire 3D scene. Third, Joint-Coverage Generative Re-
+planning back-projects generated first-surface predictions
+into 3D and filters out previously observed surfaces to con-
+struct novel-surface coverage sets. It evaluates the spatial
+union of predicted novel-surface coverage across consecutive
+viewpoints, executes the first action of the best sequence, and
+updates Pt+1 with the real sensor measurement (Sec. 3.4).
+3.2. Frustum-Guided 3D Prior Projection
+Shared 3D Scene Prior Encoding. Following visibility-
+aware 3D scene completion [31], we represent the partial
+TSDF map Pt in 3D space while explicitly distinguishing ob-
+served surfaces, verified free space, and unobserved regions.
+For efficient 3D encoding, we aggregate the voxel grid into
+blocks of 43 voxels to form a three-channel volumetric input
+Xt comprising normalized signed distance, observed-surface
+ratio, and free-space ratio, paired with a spatial validity mask
+Mt that excludes padded or out-of-bounds blocks. At each
+latent refresh, a 3D VAE encoder maps this partial volume
+into a latent geometric distribution:
+(µt, log σ2
+t ) = Eϕ(Xt, Mt).
+(3)
+During exploration, the 3D encoder refreshes the latent rep-
+resentation every 10 exploration steps in our default configu-
+ration, and the most recently encoded latent mean volume
+µt is reused across candidate viewpoints and intermediate
+exploration steps. This reduces repeated 3D encoding and
+maintains a shared geometric context for future surface pre-
+diction. The 3D VAE decoder is used solely during training
+to supervise 3D geometric representation learning (Sec. 3.5)
+and is discarded at inference, avoiding dense volumetric
+decoding.
+Frustum Feature Projection and Visibility Cues. To query
+the 3D scene prior for a candidate pose c ∈Ct, we cast
+camera rays through the mapping domain and sample 3D
+points pr,j = oc + sjdr along each ray r, where oc is the
+camera center, dr is the unit ray direction, and sj denotes a
+sampling distance within the valid sensor range. Latent fea-
+tures are queried at pr,j via trilinear interpolation of µt and
+3
+
+
+Rectified-flow U-Net
+Conditioning C!
+Gaussian noise (K samples)
+× 10 Euler steps
+TSDF Visibility cues 𝐺"
+Projected 3D prior F#
+Depth observation
+Partial TSDF map P$
+Latent geometry µ$
+TSDF 
+fusion
+3D VAE
+Encoder
+Candidate pose C%
+Rays of candidate C%
+Frustum 
+Aggregator
+cast
+rays
+3D VAE
+Decoder
+Encoder
+Self-Attention
+Decoder
+…
+K surface predictions
+Update map pt+1
+Acquire real depth
+Predicted novel coverage C%
+Execute C∗
+Two-step joint-coverage lookahead from C%
+Ci + best next view c′
+…
+𝐶1
+𝐶2
+𝐶5
+𝐶𝑛
+(a) Frustum-Guided 3D Prior Projection
+(b) Map-Constrained Flow Matching
+(c) Joint-Coverage Generative Replanning
+training only
+Figure 2. Seen2Map architecture overview. (a) Frustum-Guided 3D Prior Projection encodes the partial TSDF map Pt into a 3D latent
+representation µt and projects rays from each candidate pose Ci to extract a 3D prior Fr and visibility cues Gr. (b) Map-Constrained Flow
+Matching conditions a rectified-flow U-Net on Cc to map K Gaussian noise samples over 10 Euler steps into K map-consistent first-surface
+depth predictions. (c) Joint-Coverage Generative Replanning evaluates two-step joint novel-surface coverage, executes the best first action
+c∗, and updates the map to Pt+1 with the acquired real depth observation.
+aggregated along each ray by a 1D convolutional Frustum
+Aggregator, yielding a projected 3D prior feature map Fr. In
+parallel, we extract explicit TSDF visibility cues Gr directly
+from Pt along the same rays, recording known-surface depth,
+the extent and distribution of verified free space and unob-
+served intervals, and ray orientation. Concatenating Fr, Gr,
+and a binary ray-validity mask produces the view-aligned
+conditioning map Cc.
+3.3. Map-Constrained Flow Matching
+Unobserved-Interval Surface Representation. Directly
+generating unconstrained depth values across an entire ray
+risks placing spurious surfaces inside verified free space or
+overwriting surfaces already observed in Pt. We therefore
+formulate candidate-conditioned future observation predic-
+tion as map-constrained first-surface generation, predicting
+whether and where new surface intersections occur within un-
+known ray intervals while preserving all known TSDF states.
+Let nu denote the number of sampled unknown positions
+along ray r. When the ground-truth first surface intersection
+lies at the zero-indexed j-th unknown sample, we encode
+the target as
+(br, yr) =
+
+1, 2j + 0.5
+nu
+−1
+
+,
+(4)
+where br ∈{−1, 1} indicates whether a new surface in-
+tersection occurs in unobserved space and yr ∈[−1, 1]
+specifies its normalized position within the unknown sample
+sequence. Supervised rays without a new intersection in
+unobserved space are assigned (br, yr) = (−1, 1), and rays
+lacking valid supervision are masked out during training.
+This parameterization focuses the capacity of the generative
+model entirely on unseen 3D geometry while preserving
+exact consistency with the partial map.
+Conditional Rectified-Flow Generation. We model the
+two-channel unobserved-surface representation using a con-
+ditional rectified-flow network [28, 29]. Given intermediate
+flow state xτ, flow time τ ∈[0, 1], and the frustum condi-
+tioning map Cc, a 2D U-Net with a self-attention bottleneck
+predicts the velocity field
+vθ = Fθ([xτ; Cc], τ),
+(5)
+where [·; ·] denotes channel-wise concatenation. At infer-
+ence, we integrate the learned velocity field from K Gaussian
+noise initializations via Euler steps to obtain K predicted
+pairs (ˆb, ˆy). Each predicted intersection (ˆbr > 0) is mapped
+back to its corresponding 3D distance along the unknown
+samples of ray r, whereas rays without a predicted new hit
+retain their known-surface depth or no-hit status from Pt.
+This yields K map-consistent first-surface depth predictions
+{ ˆD(k)
+t
+(c)}K
+k=1 for candidate pose c. Because occluded re-
+gions can support distinct 3D structures (such as a nearby
+wall, a recessed facade, or open space), drawing K predic-
+tions captures plausible geometric variations for expected
+coverage estimation without reconstructing a full 3D scene.
+At each planning step, we reuse the same K initial noise
+draws across candidate poses, enabling sample-index pairing
+during joint-coverage evaluation.
+3.4. Joint-Coverage Generative Replanning
+Predicted 3D Novel-Surface Coverage. For each candidate
+pose c and generated prediction ˆD(k)
+t
+(c), we back-project
+4
+
+
+Table 1. Quantitative comparison on indoor and outdoor active 3D mapping benchmarks. Results are reported on six unseen
+Macarons++ scenes and 12 MP3D validation floors. We report AUC and surface coverage (Cov), with higher values indicating better
+performance. Bold and underlined values denote the best and second-best results, respectively. † indicates baseline results adapted to the
+shared evaluation protocol.
+Outdoor (unseen) · 100 steps
+Indoor (unseen) · 150 steps
+Method
+AUC@20 AUC@50 AUC@100 Cov@20 Cov@50 Final@100 AUC@20 AUC@50 AUC@150 Cov@20 Cov@50 Final@150
+Random Walk†
+0.157
+0.279
+0.391
+0.252
+0.430
+0.562
+0.079
+0.119
+0.204
+0.118
+0.177
+0.294
+SCONE [13]
+0.318
+0.458
+0.546
+0.479
+0.597
+0.647
+0.131
+0.201
+0.302
+0.197
+0.281
+0.410
+MACARONS† [14]
+0.331
+0.495
+0.604
+0.489
+0.669
+0.752
+–
+–
+–
+–
+–
+–
+FisherRF (Full) [16]
+0.158
+0.274
+0.402
+0.246
+0.446
+0.591
+0.074
+0.132
+0.237
+0.120
+0.211
+0.353
+MAGICIAN [23]
+0.300
+0.516
+0.686
+0.518
+0.758
+0.901
+0.117
+0.194
+0.289
+0.184
+0.287
+0.363
+Seen2MapOurs
+0.432
+0.652
+0.783
+0.676
+0.872
+0.930
+0.137
+0.227
+0.396
+0.213
+0.342
+0.568
+valid surface intersections into 3D space. A predicted 3D
+point is considered novel if it lies within the mapping domain
+and is farther than ϵcov from observed surfaces in Pt. We
+discretize novel points into 3D coverage cells and assign
+each point a depth-dependent surface-area weight w(z) =
+min{(z/z0)2, 1}, where z is its observation depth and z0 is
+a reference scale. Retaining the maximum weight within
+each cell yields the predicted novel-coverage set S(k)
+t
+(c).
+Multi-View Joint Coverage and Replanning. Myopic
+single-view selection ignores overlapping surface coverage
+across consecutive actions. To encourage complementary ob-
+servations across successive moves while keeping candidate
+evaluation lightweight, we instantiate joint-coverage eval-
+uation over two-step candidate sequences (c1, c2), where
+c1 ∈Ct and c2 ∈Nt(c1) denotes a reachable next view-
+point from c1. For each prediction index k, we compute the
+weighted spatial union of newly covered 3D cells across the
+sequence and average the resulting joint gains over the K
+predictions:
+c∗
+t = arg max
+c1∈Ct
+max
+c2∈Nt(c1)
+1
+K
+K
+X
+k=1
+S(k)
+t
+(c1)∪S(k)
+t
+(c2)
+
+w, (6)
+where Qt denotes the set of 3D coverage cells in the mapping
+domain, and | · |w sums their weights, taking the maximum
+weight for cells covered by both views so overlapping sur-
+faces are counted only once:
+S(k)
+t (c1)∪S(k)
+t (c2)
+
+w =
+X
+q∈Qt
+max{w(k)
+q (c1), w(k)
+q (c2)}, (7)
+with w(k)
+q (c) denoting the weight of cell q for view c under
+prediction k (zero if uncovered). If Nt(c1) = ∅, the score
+reduces to the single-view gain of c1.
+Computing the spatial union independently for each pre-
+diction k before averaging preserves distinct possible surface
+locations, rather than averaging depth maps into geometri-
+cally inconsistent surfaces. We pair predictions with the
+same noise index across candidate viewpoints to evaluate
+their joint coverage. During lookahead, generated surfaces
+are never fused into Pt; the agent executes only the first
+viewpoint c∗
+t , integrates the newly acquired real depth mea-
+surement to form Pt+1, and replans in closed loop.
+3.5. Training Objectives
+We jointly train the 3D VAE and the conditional rectified-
+flow network with an objective combining flow matching,
+partial-map reconstruction, and latent regularization:
+L = LFM + λrecLrec + β(s)LKL,
+(8)
+where λrec balances geometric reconstruction and β(s) an-
+neals KL regularization over training step s.
+Flow Matching. Given ground-truth unobserved-interval
+target x1, we sample ϵ ∼N(0, I) and τ ∼U(0, 1) to form
+the linear interpolant xτ = (1 −τ)ϵ + τx1, training the
+flow network to predict the target velocity x1 −ϵ. With
+mr ∈{0, 1} indicating whether ray r carries valid unknown-
+region supervision, the flow-matching loss is
+LFM =
+P
+r mr ∥Fθ([xτ; Cc], τ)r −(x1,r −ϵr)∥2
+2
+2 P
+r mr
+.
+(9)
+Geometry Reconstruction and Latent Regularization.
+During training, the 3D VAE decoder reconstructs the par-
+tial TSDF input using class-balanced cross-entropy over
+observed-surface, free-space, and unknown states together
+with an SDF error on observed surface blocks, yielding
+Lrec = LCE + LSDF. Valid latent blocks are regularized
+via LKL = DKL
+ qϕ(z | Xt, Mt) ∥N(0, I)
+
+. While the 3D
+decoder receives reparameterized latent samples during train-
+ing, frustum projection conditions on the deterministic latent
+mean µt.
+4. Experiments
+4.1. Experimental Setup
+Datasets and Evaluation Protocol. We train Seen2Map on
+the Matterport3D (MP3D) training split [5] and six training
+scenes from Macarons++. Outdoor evaluation covers six
+held-out Macarons++ scenes unseen during training by both
+5
+
+
+Pisa Cathedral
+GT
+MAGICIAN @ step 20
+Cov@20 = 0.61
+Ours @ step 20
+Cov@20 = 0.68
+Christ the Redeemer
+Cov@20 = 0.56
+Cov@20 = 0.75
+Eiffel Tower
+Cov@20 = 0.59
+Cov@20 = 0.68
+Manhattan Bridge
+Cov@20 = 0.46
+Cov@20 = 0.64
+Barts
+Cov@20 = 0.54
+Cov@20 = 0.89
+MP3D Scene 1
+Cov@20 = 0.26
+Cov@20 = 0.29
+MP3D Scene 2
+Cov@20 = 0.24
+Cov@20 = 0.68
+Figure 3. Early-stage observed surface coverage. The top row shows complete ground-truth textured meshes, while the middle and
+bottom rows show the corresponding surface regions observed by MAGICIAN and Seen2Map, respectively, after 20 exploration steps.
+Both methods share the same initial viewpoint and visualization camera for each scene. Red ellipses highlight representative differences in
+observed surface extent, illustrating the additional regions covered by Seen2Map. Cov@20 denotes surface coverage at step 20 under the
+corresponding benchmark protocol. Results show our method achieves more complete coverage across multiple indoor and outdoor scenes.
+Seen2Map and the MACARONS occupancy model used
+in MAGICIAN [23], with 100 exploration steps from five
+shared starting viewpoints per scene. Indoor evaluation cov-
+ers 12 MP3D validation floors across five houses, with 150
+steps from two shared starting viewpoints per floor. Cover-
+age and AUC are averaged over starting viewpoints, then
+equally weighted across scenes or floors.
+Evaluation Metrics. We evaluate exploration efficiency
+using surface coverage (Cov) and normalized area under the
+coverage curve (AUC). Cov@T measures coverage at step T,
+while AUC@T is the trapezoidal integral of coverage from
+step 0 to T, normalized by T. Both metrics are reported
+at steps 20, 50, and the final horizon under the respective
+benchmark coverage protocols.
+Implementation Details. Seen2Map uses a 3D VAE en-
+coder and a Frustum Aggregator to project latent geome-
+try along candidate camera rays. We use a 64 × 114 ray
+grid with 32 samples per ray. The 76-channel conditioning
+map combines a 64-channel projected 3D prior, 11-channel
+TSDF visibility cues, and a ray-validity mask. We train for
+40,000 iterations on four NVIDIA L40S GPUs. At infer-
+ence, the shared latent representation is refreshed every 10
+exploration steps, and K = 4 first-surface depth predictions
+are generated using 10 Euler steps. Outdoor viewpoints
+are selected through two-step Joint-Coverage Generative
+0
+20
+40
+60
+80
+100
+Exploration step
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+Surface coverage (official)
+6 scenes unseen in training (all methods)
+(a) Coverage vs. step
+0
+5
+10
+15
+20
+0.0
+0.2
+0.4
+0.6
+zoom: steps 0–20
+0
+20
+40
+60
+80
+100
+Horizon T (steps)
+0.0
+0.2
+0.4
+0.6
+0.8
+Cumulative AUC@T
+(b) Cumulative AUC@T
+Ours
+MAGICIAN
+MACARONS
+Random Walk
+Figure 4. Exploration efficiency on six unseen Macarons++
+scenes. (a) Surface coverage over 100 steps, with an inset high-
+lighting steps 0–20. (b) Cumulative AUC@T as a function of
+the exploration horizon T. Results are averaged with equal scene
+weight over six scenes unseen during training, each evaluated from
+five starting viewpoints. Shading indicates 95% CIs.
+Replanning. Runtime comparisons with MAGICIAN use
+dedicated NVIDIA L40S GPUs under fixed inference and
+search configurations.
+4.2. Comparison with Existing Methods
+We compare Seen2Map against Random Walk, SCONE [13],
+MACARONS [14], FisherRF [16], and MAGICIAN [23].
+As shown in Tab. 1, Seen2Map outperforms all baselines
+across every reported metric on both benchmarks.
+On
+6
+
+
+20
+40
+60
+depth (scene units)
+1
+3
+5
+7
+depth (m)
+Current view
+Candidate view
+GT surface depth
+Generated 1
+Generated 2
+Generated 3
+Generated 4
+Surface-hit variation
+Colosseum
+MP3D – Scene3
+Unknown rays (generated by the model)
+Known rays (all generations = partial map)
+No surface within sensor range / no predicted hit
+Figure 5. Generative unseen-surface predictions during online exploration. During candidate-view evaluation, before selecting the next
+viewpoint, Seen2Map generates four first-surface depth predictions conditioned on the current partial map. Each row shows the current and
+candidate RGB views, ground-truth surface depth, four generated predictions, and their surface-hit variation. Zoomed-in regions highlight
+local differences in predicted surface depth and hit status. Orange overlays indicate rays traversing unknown regions, while known rays
+remain constrained by existing observations. The surface-hit variation map highlights disagreements in valid surface hits across generated
+samples rather than the full variance of predicted depths. RGB views and ground-truth depth are shown only for visualization.
+Macarons++, its advantage over MAGICIAN is most pro-
+nounced during early exploration, while the gap in final
+coverage remains relatively small. As illustrated in Fig. 4,
+this lead emerges rapidly and gradually narrows during later
+exploration, indicating more efficient acquisition of previ-
+ously unobserved surfaces. This behavior is consistent with
+Seen2Map’s joint-coverage planning objective, which favors
+complementary future observations. On MP3D, by contrast,
+the advantage over SCONE becomes more pronounced over
+longer exploration horizons, reflecting sustained gains in sur-
+face coverage. Figure 3 illustrates the spatial differences in
+observed surface coverage after 20 exploration steps. Start-
+ing from matched viewpoints, Seen2Map observes additional
+surface regions that remain unobserved by MAGICIAN un-
+der the same exploration budget.
+We further investigate online planning and exploration ef-
+ficiency in Tab. 2. Despite generating multiple future-depth
+predictions, Seen2Map evaluates substantially fewer candi-
+date viewpoints and achieves lower per-step planning and
+cycle times than MAGICIAN. More importantly, Seen2Map
+reaches 80% surface coverage 2.4× faster, exceeding the
+1.6× reduction in per-step cycle time. This difference re-
+flects the combined benefits of efficient online planning and
+faster coverage acquisition, allowing Seen2Map to reach
+the same coverage target with substantially less exploration
+time.
+4.3. Ablation Studies
+To investigate the utility of generative future-depth predic-
+tion, we compare deterministic regression, single-sample
+generation, and alternative prediction aggregation strate-
+gies in Tab. 3. Unlike pointwise depth metrics that eval-
+Table 2. Online planning and exploration efficiency on Mac-
+arons++. Results are evaluated on six unseen scenes. Plan and
+Cycle denote per-step planning and total cycle times, respectively.
+Views reports the number of evaluated candidate viewpoints per
+step, while Time@80% measures the time required to reach 80%
+surface coverage. Parentheses indicate relative speedups for timing
+metrics and the reduction factor for evaluated views compared with
+MAGICIAN.
+Method
+Plan (s) ↓
+Cycle (s) ↓
+Views ↓
+Time@80% (s) ↓
+MAGICIAN
+5.64
+5.95
+599
+283
+Seen2MapOurs 3.37 (1.7×) 3.73 (1.6×) 38 (16×)
+119 (2.4×)
+uate isolated estimates, the Energy Score (lower is better)
+assesses the full predictive distribution of generated first-
+surface depth maps by jointly accounting for fidelity to the
+ground-truth observation and inter-sample spread. Although
+the deterministic U-Net produces a direct depth estimate, it
+yields the lowest final coverage, whereas evaluating only a
+single generated sample results in the highest Energy Score.
+Averaging multiple samples improves estimation accuracy
+over single-sample generation, yet collapses distinct future
+geometric possibilities into a single deterministic estimate.
+In contrast, Seen2Map retains multiple discrete predictions,
+attaining both the lowest Energy Score and the highest final
+surface coverage. These findings confirm that capturing the
+predictive distribution of future observations retains richer
+structural information than single-estimate baselines, thereby
+enhancing coverage-based planning.
+Figure 5 further illustrates the diversity of generated fu-
+ture observations. For the same candidate viewpoint, the
+generated depth maps exhibit variations in first-surface depth
+7
+
+
+Table 3. Ablation of future-depth prediction and aggregation
+strategies. We evaluate prediction quality and closed-loop coverage
+on six unseen Macarons++ scenes. Energy Score measures the
+quality of the predicted distribution of first-surface depth maps,
+with lower values indicating better predictions. Cov@100 denotes
+surface coverage after 100 exploration steps. Bold indicates the
+best results.
+Prediction Strategy
+Energy Score ↓
+Cov@100 ↑
+Det. U-Net
+7.15
+0.915
+Single Sample
+8.57
+0.919
+Mean (b, y)
+7.47
+0.922
+Mean Depth
+7.25
+0.921
+Seen2MapOurs
+4.93
+0.930
+and surface-hit status across unknown regions, while pre-
+serving geometric constraints from the observed map. These
+differences reflect alternative possible surface configurations
+that can affect the estimated coverage of candidate view-
+points.
+We further examine how the planning strategy utilizes
+generated future observations in Tab. 4. Two-step Joint-
+Coverage Generative Replanning consistently improves both
+AUC and final coverage over greedy one-step planning
+across all tested sample counts under the same exploration
+budget. Notably, even planning with a single generated sam-
+ple outperforms one-step planning with eight samples. Mean-
+while, increasing the sample count does not yield monotonic
+gains. These findings demonstrate that reasoning over com-
+plementary surface coverage across consecutive viewpoints
+without double-counting overlapping regions is far more
+effective than simply increasing the number of generated
+predictions.
+Finally, we investigate the contribution of VAE-derived
+geometric features to future-depth prediction in Tab. 5. Start-
+ing from a baseline conditioned solely on explicit TSDF vis-
+ibility cues, incorporating the projected 3D prior improves
+surface-hit prediction accuracy, raising Hit F1 from 68.6% to
+72.0%. This upstream geometric improvement directly trans-
+lates into higher early-stage AUC and final surface coverage,
+indicating that the projected 3D prior provides complemen-
+tary structural context beyond explicit TSDF visibility cues.
+These results confirm the effectiveness of Frustum-Guided
+3D Prior Projection in conditioning future observation pre-
+dictions and improving overall active mapping performance.
+5. Conclusion
+We presented Seen2Map, an active 3D mapping frame-
+work that leverages generative 3D scene priors to improve
+both exploration performance and online planning speed.
+Rather than decoding dense 3D volumes or relying on ex-
+Table 4. Ablation of sample count and planning strategy on
+Macarons++. We compare one-step coverage planning with two-
+step Joint-Coverage Generative Replanning on six unseen scenes,
+using the same frozen model and candidate viewpoints. Final
+denotes surface coverage after 100 exploration steps. Shaded cells
+indicate the default configuration (K = 4), and bold values indicate
+the best results.
+One-Step Coverage
+Joint-Coverage Replanning
+K AUC@20 AUC@100 Final AUC@20 AUC@100 Final
+1
+0.388
+0.748
+0.900
+0.423
+0.778
+0.919
+2
+0.395
+0.757
+0.909
+0.431
+0.782
+0.926
+4
+0.401
+0.756
+0.901
+0.432
+0.783
+0.930
+8
+0.404
+0.759
+0.911
+0.425
+0.781
+0.916
+Table 5. Ablation of geometric conditioning in Seen2Map. We
+evaluate TSDF visibility cues and the projected 3D prior on six
+unseen Macarons++ scenes. Hit F1 measures surface-hit predic-
+tion quality, while AUC@20 and Final evaluate exploration per-
+formance. Final denotes surface coverage after 100 steps. Bold
+indicates the best results.
+TSDF
+Cues
+3D
+Prior
+Hit F1 (%) ↑
+AUC@20 ↑
+Final ↑
+–
+✓
+51.5
+0.408
+0.907
+✓
+–
+68.6
+0.430
+0.913
+✓
+✓
+72.0
+0.440
+0.927
+haustive trajectory search, Seen2Map periodically encodes
+the partial TSDF map into a shared 3D latent representa-
+tion and projects these features along candidate viewing
+frustums to generate only the visible surfaces relevant to
+coverage evaluation. Conditioned on current map visibil-
+ity, our rectified-flow model preserves verified free space
+and known surfaces while predicting sharp 3D structures
+within unobserved regions. Evaluating the spatial union of
+predicted novel-surface coverage across consecutive view-
+points and averaging scores over K predictions allows the
+planner to select complementary moves over a small candi-
+date set, achieving large gains in early exploration, higher
+final coverage, and faster online planning across unseen in-
+door and outdoor scenes. Looking ahead, while Seen2Map
+currently selects among discrete viewpoints in static scenes
+with known camera poses, extending our frustum-guided
+generative prior to continuous trajectory optimization under
+real-world localization and sensor noise, as well as semantic
+and task-driven exploration in dynamic environments, offers
+promising directions for future work.
+8
+
+
+LLM Usage Statement
+GPT-6.1 and Opus 5.5 were used strictly to assist with
+drafting and language editing.
+Every AI-assisted pas-
+sage was manually revised by the authors, with all tech-
+nical claims strictly verified against our source code
+and evaluation logs.
+No references were generated
+or retrieved using AI. The authors take full responsi-
+bility for all content, claims, and artifacts in this pa-
+per.
+References
+[1] Andreas Bircher, Mina Kamel, Kostas Alexis, Helen
+Oleynikova, and Roland Siegwart. Receding horizon” next-
+best-view” planner for 3d exploration. In 2016 IEEE interna-
+tional conference on robotics and automation (ICRA), pages
+1462–1468. IEEE, 2016. 2
+[2] Aleksey Bokhovkin, Quan Meng, Shubham Tulsiani, and An-
+gela Dai. Scenefactor: Factored latent 3d diffusion for control-
+lable 3d scene generation. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition,
+pages 628–639, 2025. 3
+[3] Chao Cao, Hongbiao Zhu, Howie Choset, and Ji Zhang. Tare:
+A hierarchical framework for efficiently exploring complex
+3d environments. In Robotics: Science and systems, page 2,
+2021. 2
+[4] Chenjie Cao, Chaohui Yu, Shang Liu, Fan Wang, Xiangyang
+Xue, and Yanwei Fu. Mvgenmaster: Scaling multi-view
+generation from any image via 3d priors enhanced diffusion
+model. In 2025 IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR), pages 6045–6056. IEEE,
+2025. 3
+[5] Angel X. Chang, Angela Dai, Thomas A. Funkhouser, Maciej
+Halber, Matthias Niebner, Manolis Savva, Shu-Ran Song,
+Andy Zeng, and Yin-Da Zhang. Matterport3d: Learning
+from rgb-d data in indoor environments. 2017 International
+Conference on 3D Vision (3DV), pages 667–676, 2017. 2, 5
+[6] Liyan Chen, Huangying Zhan, Kevin Chen, Xiangyu Xu,
+Qingan Yan, Changjiang Cai, and Yi Xu.
+Activegamer:
+Active gaussian mapping through efficient rendering.
+In
+2025 IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition (CVPR), pages 16486–16497. IEEE, 2025.
+3
+[7] Timothy Chen, Adam Dai, Maximilian Adang, Grace Gao,
+and Mac Schwager. Coverage optimization for camera view
+selection. arXiv preprint arXiv:2604.05259, 2026. 2
+[8] Weiliang Chen, Jiayi Bi, Yuanhui Huang, Wenzhao Zheng,
+and Yueqi Duan. Scenecompleter: Dense 3d scene com-
+pletion for generative novel view synthesis. arXiv preprint
+arXiv:2506.10981, 2025. 3
+[9] Xiao Chen, Quanyi Li, Tai Wang, Tianfan Xue, and Jiang-
+miao Pang. Gennbv: Generalizable next-best-view policy
+for active 3d reconstruction. In 2024 IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+16436–16445. IEEE, 2024. 2
+[10] Xiao Chen, Tai Wang, Quanyi Li, Tao Huang, Jiangmiao
+Pang, and Tianfan Xue. Gleam: Learning generalizable ex-
+ploration policy for active mapping in complex 3d indoor
+scenes. In 2025 IEEE/CVF International Conference on Com-
+puter Vision (ICCV), pages 5558–5568. IEEE, 2025. 2
+[11] Yen-Chi Cheng, Hsin-Ying Lee, Sergey Tulyakov, Alexan-
+der G Schwing, and Liang-Yan Gui. Sdfusion: Multimodal
+3d shape completion, reconstruction, and generation. In Pro-
+ceedings of the IEEE/CVF conference on computer vision and
+pattern recognition, pages 4456–4465, 2023. 2, 3
+[12] Ziyue Feng, Huangying Zhan, Zheng Chen, Qingan Yan,
+Xiangyu Xu, Changjiang Cai, Bing Li, Qilun Zhu, and Yi Xu.
+Naruto: Neural active reconstruction from uncertain target
+observations. In 2024 IEEE/CVF Conference on Computer
+Vision and Pattern Recognition (CVPR), pages 21572–21583.
+IEEE, 2024. 2
+[13] Antoine Gu´edon, Pascal Monasse, and Vincent Lepetit. Scone:
+Surface coverage optimization in unknown environments by
+volumetric integration. Advances in Neural Information Pro-
+cessing Systems, 35:20731–20743, 2022. 2, 5, 6
+[14] Antoine Gu´edon, Tom Monnier, Pascal Monasse, and Vincent
+Lepetit. Macarons: Mapping and coverage anticipation with
+rgb online self-supervision. In 2023 IEEE/CVF Conference
+on Computer Vision and Pattern Recognition (CVPR), pages
+940–951. IEEE, 2023. 2, 5, 6
+[15] Vitor Guizilini, Muhammad Zubair Irshad, Dian Chen, Greg
+Shakhnarovich, and Rares Ambrus. Zero-shot novel view
+and depth synthesis with multi-view geometric diffusion. In
+2025 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 764–776. IEEE, 2025. 3
+[16] Wen Jiang, Boshu Lei, and Kostas Daniilidis. Fisherrf: Active
+view selection and mapping with radiance fields using fisher
+information. In European conference on computer vision,
+pages 422–440. Springer, 2024. 2, 5, 6
+[17] Wen Jiang, Boshu Lei, Katrina Ashton, and Kostas Daniilidis.
+Multimodal llm guided exploration and active mapping using
+fisher information. In 2025 IEEE/CVF International Confer-
+ence on Computer Vision (ICCV), pages 5392–5404. IEEE,
+2025. 2
+[18] Rui Jin, Yuman Gao, Yingjian Wang, Yuze Wu, Haojian Lu,
+Chao Xu, and Fei Gao. Gs-planner: A gaussian-splatting-
+based planning framework for active high-fidelity reconstruc-
+tion. In 2024 IEEE/RSJ International Conference on Intelli-
+gent Robots and Systems (IROS), pages 11202–11209. IEEE,
+2024. 3
+[19] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk¨uhler,
+George Drettakis, et al. 3d gaussian splatting for real-time
+radiance field rendering. ACM Trans. Graph., 42(4):139–1,
+2023. 3
+[20] Diederik P Kingma and Max Welling. Auto-encoding varia-
+tional bayes. arXiv preprint arXiv:1312.6114, 2013. 3
+[21] Lingen Li, Zhaoyang Zhang, Yaowei Li, Jiale Xu, Wenbo
+Hu, Xiaoyu Li, Weihao Cheng, Jinwei Gu, Tianfan Xue,
+and Ying Shan. Nvcomposer: Boosting generative novel
+view synthesis with multiple sparse and unposed images. In
+2025 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 777–787. IEEE, 2025. 3
+[22] Shiyao Li, Antoine Gu´edon, Cl´ementin Boittiaux, Shizhe
+Chen, and Vincent Lepetit. Nextbestpath: Efficient 3d map-
+ping of unseen environments. In International Conference on
+Learning Representations, pages 49464–49482, 2025. 2, 3
+9
+
+
+[23] Shiyao Li, Antoine Gu´edon, Shizhe Chen, and Vincent Lep-
+etit.
+Magician: Efficient long-term planning with imag-
+ined gaussians for active mapping. In Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 21606–21615, 2026. 1, 2, 3, 5, 6
+[24] Yiming Li, Zhiding Yu, Christopher Choy, Chaowei Xiao,
+Jose M Alvarez, Sanja Fidler, Chen Feng, and Anima Anand-
+kumar. Voxformer: Sparse voxel transformer for camera-
+based 3d semantic scene completion. In 2023 IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition (CVPR),
+pages 9087–9098. IEEE, 2023. 3
+[25] Yuetao Li, Zijia Kuang, Ting Li, Qun Hao, Zike Yan, Guyue
+Zhou, and Shaohui Zhang. Activesplat: High-fidelity scene re-
+construction through active gaussian splatting. IEEE Robotics
+and Automation Letters, 10(8):8099–8106, 2025. 3
+[26] Yan Li, Yingzhao Li, and Gim Hee Lee. Active3d: Active
+high-fidelity 3d reconstruction via multi-level uncertainty
+quantification. In Proceedings of the AAAI Conference on
+Artificial Intelligence, pages 6557–6565, 2026. 3
+[27] Yingzhao Li, Yanjie Liu, and Lijun Zhao.
+Activepolicy:
+Active gaussian reconstruction and optimization strategy
+based on global-local information gain. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 5003–5013, 2026. 3
+[28] Yaron Lipman, Ricky TQ Chen, Heli Ben-Hamu, Maximilian
+Nickel, and Matt Le. Flow matching for generative modeling.
+arXiv preprint arXiv:2210.02747, 2022. 2, 3, 4
+[29] Xingchao Liu, Chengyue Gong, and Qiang Liu. Flow straight
+and fast: Learning to generate and transfer data with rectified
+flow. arXiv preprint arXiv:2209.03003, 2022. 2, 3, 4
+[30] Quan Meng, Lei Li, Matthias Nießner, and Angela Dai. Lt3sd:
+Latent trees for 3d scene diffusion. In 2025 IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition (CVPR),
+pages 650–660. IEEE, 2025. 3
+[31] Quan Meng, Yujin Chen, Lei Li, Matthias Nießner, and An-
+gela Dai. Seen2scene: Completing realistic 3d scenes with
+visibility-guided flow. In European Conference on Computer
+Vision, pages 386–404. Springer, 2026. 2, 3
+[32] Lars Mescheder, Michael Oechsle, Michael Niemeyer, Se-
+bastian Nowozin, and Andreas Geiger.
+Occupancy net-
+works: Learning 3d reconstruction in function space. In
+2019 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 4455–4465. IEEE, 2019. 3
+[33] Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik,
+Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng. Nerf:
+Representing scenes as neural radiance fields for view syn-
+thesis. Communications of the ACM, 65(1):99–106, 2021.
+3
+[34] Tuan Duc Ngo, Chuang Gan, and Evangelos Kalogerakis.
+Volfill: Single-view amodal 3d scene reconstruction with
+volumetric flow matching. arXiv preprint arXiv:2605.31466,
+2026. 2, 3
+[35] Lucas Nunes, Rodrigo Marcuzzi, Benedikt Mersch, Jens
+Behley, and Cyrill Stachniss. Scaling diffusion models to
+real-world 3d lidar scene completion. In 2024 IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition (CVPR),
+pages 14770–14780. IEEE, 2024. 3
+[36] Xuran Pan, Zihang Lai, Shiji Song, and Gao Huang. Activen-
+erf: Learning where to see with uncertainty estimation. In
+European Conference on Computer Vision, pages 230–246.
+Springer, 2022. 2
+[37] Jeong Joon Park, Peter Florence, Julian Straub, Richard New-
+combe, and Steven Lovegrove. Deepsdf: Learning continuous
+signed distance functions for shape representation. In 2019
+IEEE/CVF conference on computer vision and pattern recog-
+nition (CVPR), pages 165–174. IEEE, 2019. 3
+[38] Xuanchi Ren, Tianchang Shen, Jiahui Huang, Huan Ling,
+Yifan Lu, Merlin Nimier-David, Thomas M¨uller, Alexander
+Keller, Sanja Fidler, and Jun Gao. Gen3c: 3d-informed world-
+consistent video generation with precise camera control. In
+2025 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 6121–6132. IEEE, 2025. 3
+[39] Stanislaw Szymanowicz, Minghao Chen, Jianyuan Wang,
+Christian Rupprecht, and Andrea Vedaldi. Lagernvs: La-
+tent geometry for fully neural real-time novel view synthesis.
+In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, pages 15443–15453, 2026. 3
+[40] Jiapeng Tang, Yinyu Nie, Lev Markhasin, Angela Dai, Jus-
+tus Thies, and Matthias Nießner. Diffuscene: Denoising
+diffusion models for generative indoor scene synthesis. In
+2024 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 20507–20518. IEEE, 2024. 3
+[41] Ethan Weber, Aleksander Holynski, Varun Jampani, Saurabh
+Saxena, Noah Snavely, Abhishek Kar, and Angjoo Kanazawa.
+Nerfiller: Completing scenes via generative 3d inpainting. In
+2024 IEEE/CVF Conference on Computer Vision and Pattern
+Recognition (CVPR), pages 20731–20741. IEEE, 2024. 3
+[42] Mochu Xiang, Zhelun Shen, Xuesong Li, Jiahui Ren, Jing
+Zhang, Chen Zhao, Shanshan Liu, Haocheng Feng, Jingdong
+Wang, and Yuchao Dai. Rng: A unified transformer for com-
+plete 3d modeling from partial observations. arXiv preprint
+arXiv:2603.01194, 2026. 3
+[43] Wenxiang Xie, Anpei Chen, Haoming Yu, Yujun Shen, and
+Weiwei Xu. PlanGS: Active 3d gaussian reconstruction with
+real-time planning. In Conference on Computer Vision and
+Pattern Recognition 2026, 2026. 3
+[44] Qingdong Xu, Jiajun Zhu, Shilin Zhu, Xinjing He, Chao
+Lu, Huanran Wang, and Jiyao Zhang. Patchscene: Patch-
+based voxel diffusion for large-scale scene completion. arXiv
+preprint arXiv:2606.03915, 2026. 3
+[45] Tianling Xu, Shengzhe Gan, Leslie Gu, Yuelei Li, Fangneng
+Zhan, and Hanspeter Pfister. Area3d: Active reconstruction
+agent with unified feed-forward 3d perception and vision-
+language guidance. In Proceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition, pages
+37133–37142, 2026. 2
+[46] Yuehua Xu, Alan Fern, and Sungwook Yoon. Learning linear
+ranking functions for beam search with application to plan-
+ning. Journal of Machine Learning Research, 10(7), 2009.
+2
+[47] Zijun Xu, Rui Jin, Ke Wu, Yi Zhao, Zhiwei Zhang, Jieru
+Zhao, Fei Gao, Zhongxue Gan, and Wenchao Ding. Hgs-
+planner: Hierarchical planning framework for active scene
+reconstruction using 3d gaussian splatting. In 2025 IEEE In-
+10
+
+
+ternational Conference on Robotics and Automation (ICRA),
+pages 14161–14167. IEEE, 2025. 3
+[48] Brian Yamauchi. A frontier-based approach for autonomous
+exploration. In Proceedings 1997 IEEE International Sym-
+posium on Computational Intelligence in Robotics and Au-
+tomation CIRA’97.’Towards New Computational Principles
+for Robotics and Automation’, pages 146–151. IEEE, 1997.
+1, 2
+[49] Shengyuan Zhang, An Zhao, Ling Yang, Zejian Li,
+Chenye Meng, Haoran Xu, Tianrun Chen, AnYang Wei,
+Perry Pengyun Gu, and Lingyun Sun. Distilling diffusion
+models to efficient 3d lidar scene completion.
+In 2025
+IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 5007–5016. IEEE, 2025. 3
+[50] Zhengquan Zhang, Feng Xu, and Mengmi Zhang. Peering
+into the unknown: Active view selection with neural uncer-
+tainty maps for 3d reconstruction. In International Conference
+on Learning Representations, pages 85781–85801, 2026. 2
+[51] Ziyue Zheng, Linli Shi, Bingkun He, Wen Jiang, and Ziyun
+Wang. Trace: Ergodic trajectory optimization for active scene
+reconstruction. arXiv preprint arXiv:2608.02304, 2026. 3
+[52] Jingsen Zhu, Silvia Sell´an, and Alexander Terenin.
+A
+bayesian approach for task-specific next-best-view selection
+with uncertain geometry. arXiv preprint arXiv:2605.05095,
+2026. 2
+11
+
+
+Seen2Map: Generative 3D Scene Priors for Active Mapping
+Supplementary Material
+Overview
+This supplementary material provides additional implemen-
+tation details, experimental results, planning analyses, and
+failure case discussions for Seen2Map:
+• Additional Implementation Details (Sec. A): We detail
+frustum aggregation, current-map visibility conditioning,
+flow sampling and training, map-constrained depth decod-
+ing, and sample-wise joint-coverage replanning.
+• Additional Experiments (Sec. B): We describe the eval-
+uation metrics and provide per-scene quantitative results,
+surface coverage curves, and qualitative exploration visu-
+alizations on Macarons++ and MP3D.
+• Further Analysis (Sec. C): We examine the exploration
+quality–latency trade-off across hypothesis counts (K ∈
+{1, 2, 4, 8}) and analyze planning depths from one to five
+steps.
+• Failure Case Analysis (Sec. D): We analyze representa-
+tive outdoor and indoor exploration cases, highlighting the
+challenges of balancing short-horizon coverage gains with
+long-range exploration objectives.
+• Supplementary Video: We provide a supplementary
+video showcasing live exploration rollouts and progressive
+3D mapping.
+A. Additional Implementation Details
+A.1. Frustum Aggregation
+Candidate-aligned ray sampling. At periodic refresh steps
+tr = 10⌊t/10⌋, the partial TSDF map Ptr is converted into
+a block-aggregated volume paired with a spatial validity
+mask and encoded by the 3D VAE into a deterministic latent
+mean µtr. Within each 10-step refresh interval, µtr serves
+as a shared volumetric scene representation and is projected
+along the current candidate viewpoints’ viewing rays at every
+planning step t.
+For a candidate pose c with camera center oc, we cast a
+64 × 114 grid of camera rays. Along each ray r with unit
+direction dr and sampling extent tcap,r, we place J = 32
+uniform midpoint samples (j = 1, . . . , J) and query the
+latent volume via zero-padded trilinear interpolation:
+pr,j = oc + sr,jdr,
+sr,j = tcap,r
+j −1
+2
+J
+,
+hr,j = TriInterp(µtr, pr,j).
+(S1)
+Each sample is augmented with a binary validity indicator
+vr,j ∈{0, 1}, obtained via nearest-neighbor lookup of the
+latent validity mask and gated by an in-bounds indicator for
+pr,j to demarcate supported latent regions along the ray.
+Ray feature aggregation. Concatenating vr,j with the 16-
+channel latent feature hr,j yields a 17 × 32 sequence per ray,
+which is mapped into a compact ray descriptor by a shared
+1D Frustum Aggregator:
+fr = Afrustum
+
+[hr,j; vr,j]
+	32
+j=1
+
+,
+fr ∈R64.
+(S2)
+Specifically, Afrustum applies three 1D convolutional lay-
+ers (kernel size 3, SiLU activations, strides 1, 2, and 2) to
+produce a 64 × 8 feature map, followed by flattening and
+a linear projection (512 →64). Reshaping {fr} onto the
+64 × 114 image grid forms the pose-specific 3D prior Fr,
+directly conditioning the 2D flow network without dense 3D
+voxel decoding.
+Current-map visibility conditioning. To incorporate exact
+local map constraints at step t, we pair Fr with an 11-channel
+visibility tensor Gr extracted from the current partial map Pt.
+The channels of Gr encode: (i) a three-way ray-class one-
+hot indicator (EMPTY, KNOWN, UNKNOWN); (ii) four
+distances and extents normalized by tcap,r (the known first-
+surface distance, first and last unknown-sample locations,
+and total unknown interval length); (iii) the count of disjoint
+unknown intervals clipped at three; and (iv) three geometric
+attributes (vertical ray-direction component, camera height,
+and log tcap,r).
+Zero-padding the 64 × 114 ray grid to width 128 for
+the 2D flow U-Net and appending a binary column-validity
+mask Mr (set to 1 on the 114 active columns and 0 on the 14
+padded columns) yields the 76-channel conditioning input:
+Cc = [Fr; Gr; Mr],
+64 + 11 + 1 = 76.
+(S3)
+In addition to Gr, the binary unknown-ray mask Munk and
+ordered unknown-sample distances Ur are updated from Pt
+at every exploration step to enforce map consistency during
+sampling and decoding.
+A.2. Flow Sampling and Training
+Supervised unknown-ray targets. For rays intersecting
+unobserved space, the two-channel target (br, yr) parame-
+terizes surface-hit occurrence and normalized intersection
+depth. When the ground-truth first intersection occurs at the
+zero-indexed ρr-th sample among nu unknown samples, the
+target is assigned br = +1 and yr = 2(ρr + 1
+2)/nu −1;
+when the ray traverses the unknown interval without hitting
+a surface, the target is (br, yr) = (−1, 1). Rays with indeter-
+minate ground-truth visibility (e.g., occluded, near-clipped,
+or non-UNKNOWN first hits) are assigned br = 0 and
+excluded via the supervision mask
+mr = 1[Munk,r = 1 ∧br̸ = 0] ,
+(S4)
+12
+
+
+allowing the flow-matching loss to jointly supervise both sur-
+face hits (br = +1) and confirmed free-space pass-throughs
+(br = −1).
+Sampling future first-surface observations. At inference,
+we draw K = 4 Gaussian noise tensors and integrate the
+conditional velocity field Fθ over N = 10 Euler steps
+(∆τ = 1/N, τi = i/N):
+x(k)
+0
+= ϵ(k) ⊙Munk,
+ϵ(k) ∼N(0, I),
+x(k)
+i+1 =
+
+x(k)
+i
++ ∆τ Fθ([x(k)
+i
+; Cc], τi)
+
+⊙Munk.
+(S5)
+Reapplying Munk after each step restricts state evolution
+exclusively to rays containing unobserved intervals. Within
+each 10-step latent refresh block, the initial noise set
+{ϵ(k)}K
+k=1 is sampled once and shared across all candidate
+poses and planning steps, providing consistent sample-index
+pairing for two-view trajectory evaluation.
+Map-constrained
+depth
+decoding.
+Let
+Ur
+=
+{ur,0, . . . , ur,nu−1} denote the ordered distances of un-
+known samples preceding any known first surface. A gen-
+erated prediction is decoded into a new surface hit when
+nu > 0, ˆbr > 0, and ˆyr < 1, mapping its normalized
+coordinate to a discrete sample index via
+ˆar = clip
+ ˆyr + 1
+2
+, 0, 1 −10−6
+
+,
+ˆρr = ⌊nuˆar⌋,
+ˆtr = ur,ˆρr.
+(S6)
+Predictions with ˆbr ≤0 or ˆyr ≥1 indicate no new surface
+intersection, preserving the existing first-surface distance or
+no-hit status from Pt. Restricting decoded depths strictly to
+Ur guarantees that all generated observations respect verified
+free space and previously mapped surfaces.
+Sample-wise joint-coverage replanning. Each decoded
+depth map is back-projected into 3D space, retaining points
+inside the planning domain that lie farther than ϵcov = 1.0
+from existing surfaces (approximated using a 10% sub-
+sample of observed surface points). Novel points are ag-
+gregated into 1.0-unit spatial coverage cells weighted by
+w(z) = min{(z/z0)2, 1}, keeping the maximum weight
+per cell. For each reachable two-step candidate pair, the
+planner computes the weighted spatial union of novel cells
+per sample index k and averages the union scores across
+K. First-step candidates are ranked by their maximum two-
+view union score (falling back to single-view coverage if no
+second view is reachable); only the optimal first viewpoint
+is executed, and Pt is updated exclusively with the newly
+acquired real depth frame.
+Joint training and latent regularization. The network is
+trained end-to-end with partial-map reconstruction, KL reg-
+ularization, and conditional flow-matching losses. During
+training, the 3D VAE decoder reconstructs Pt from repa-
+rameterized samples z = µ + σ ⊙ϵz (ϵz ∼N(0, I))
+under weight λrec = 1, combining class-balanced cross-
+entropy across (EMPTY, UNKNOWN, BAND) with an
+L1 signed-distance loss on BAND blocks. Meanwhile, the
+flow-matching branch conditions on the deterministic mean
+µ, allowing flow supervision gradients to jointly optimize
+the 3D encoder alongside reconstruction. Invalid latent cells
+are masked out from the KL divergence:
+LKL =
+1
+2C|V|
+X
+u∈V
+C
+X
+q=1
+ µ2
+u,q + σ2
+u,q −log σ2
+u,q −1
+
+,
+(S7)
+where |V| is the per-state count of valid latent cells, averaged
+across the batch. Over zero-indexed training iterations s, the
+KL weight follows a linear warmup schedule:
+β(s) = 0.02 min
+
+1, s + 1
+5000
+
+.
+(S8)
+B. Additional Experiments
+B.1. Exploration Metrics
+Surface Coverage and AUC. We evaluate active 3D map-
+ping performance using surface coverage (Cov) and the nor-
+malized area under the coverage curve (AUC). Surface cover-
+age measures the fraction of scene surfaces observed during
+exploration, with Cov@T denoting the coverage achieved
+after T exploration steps. To evaluate exploration efficiency
+throughout a trajectory, we compute the normalized area
+under the coverage curve using trapezoidal integration:
+AUC@T = 1
+T
+T
+X
+t=1
+Covt−1 + Covt
+2
+.
+(S9)
+While Cov@T measures coverage at a particular exploration
+step, AUC@T captures how quickly surfaces are discov-
+ered throughout the exploration horizon. We emphasize
+AUC@20 to assess early-stage exploration, while also re-
+porting longer-horizon AUC and final coverage. For readabil-
+ity, the per-scene AUC@20 values in Tab. S1 are multiplied
+by 100.
+Prediction Quality. We evaluate generated future-depth
+predictions using Hit F1 and Energy Score. Hit F1 mea-
+sures whether the model correctly predicts a new surface
+intersection within previously unobserved regions. Positive
+labels correspond to rays whose ground-truth first surface
+lies in unknown space, while negative labels indicate no new
+surface intersection within that region. Rays without valid
+ground-truth labels are excluded. Precision, recall, and F1
+are computed from aggregated hit predictions across gener-
+ated samples and candidate viewpoints within each planning
+state, and the resulting F1 scores are averaged across states:
+Hit F1 = 2 Precision Recall
+Precision + Recall.
+(S10)
+13
+
+
+Table S1. Per-scene early-stage exploration efficiency on unseen benchmarks. We report AUC@20 (×100, higher is better) averaged
+over shared starting viewpoints across six unseen Macarons++ scenes and 12 MP3D validation floors. Bold and underlined values denote the
+best and second-best results per row, respectively; dashes indicate unavailable results.
+Scene
+SCONE
+MACARONS
+FisherRF (Full)
+MAGICIAN
+Seen2MapOurs
+(a) Outdoor: Macarons++ (100 steps)
+Alhambra
+22.4
+23.9
+7.3
+24.3
+28.7
+Neuschwanstein
+20.7
+25.0
+9.8
+21.9
+32.3
+Eiffel Tower
+33.2
+36.1
+20.9
+34.0
+47.4
+Manhattan Bridge
+33.1
+39.1
+13.7
+29.5
+45.7
+Barts
+53.9
+43.2
+25.5
+41.5
+60.4
+Sestino Museum
+27.4
+31.2
+17.3
+28.9
+45.1
+Mean
+31.8
+33.1
+15.8
+30.0
+43.2
+(b) Indoor: MP3D (150 steps)
+2azQ1 L0
+6.1
+–
+3.5
+5.3
+7.2
+2azQ1 L1
+13.7
+–
+10.8
+11.8
+13.8
+QUCTc L0
+13.5
+–
+5.1
+11.7
+13.0
+QUCTc L1
+4.6
+–
+4.1
+4.1
+4.5
+TbHJr L0
+15.9
+–
+6.0
+14.8
+13.4
+TbHJr L1
+14.8
+–
+8.8
+17.5
+19.1
+TbHJr L2
+11.7
+–
+7.0
+11.4
+13.7
+Z6MFQ L0
+6.7
+–
+4.7
+5.8
+9.4
+oLBMN L0
+16.6
+–
+9.0
+14.5
+17.1
+oLBMN L1
+23.8
+–
+13.2
+19.7
+25.1
+oLBMN L2 (Scene 1)
+12.5
+–
+5.9
+9.4
+11.0
+oLBMN L3
+17.1
+–
+10.4
+14.2
+17.2
+Mean
+13.1
+–
+7.4
+11.7
+13.7
+Energy Score. We use Energy Score to evaluate the distri-
+bution of predicted future observations. For each candidate
+viewpoint, we form a vector of unknown-space traversal
+lengths over rays with valid ground-truth labels. A no-hit
+prediction is assigned the full length of the sampled unknown
+region. Let y denote the ground-truth traversal-length vec-
+tor, {ˆy(k)}K
+k=1 the generated predictions, and R the set of
+evaluated rays. We define the distance between two vectors
+using the root-mean-square error:
+DR(a, b) =
+s
+1
+|R|
+X
+r∈R
+(ar −br)2.
+(S11)
+For K ≥2, we compute the fair Energy Score estimator:
+c
+ES = 1
+K
+K
+X
+k=1
+DR(ˆy(k), y)
+−
+1
+K(K −1)
+X
+i<j
+DR(ˆy(i), ˆy(j)).
+(S12)
+For K = 1, the pairwise term is omitted, reducing the score
+to the RMS prediction error. Energy Scores are computed for
+individual candidate viewpoints and then averaged across
+viewpoints and planning states. The first term evaluates
+agreement with the ground truth, while the second accounts
+for diversity among generated hypotheses. This metric is
+particularly relevant to active mapping because previously
+unobserved regions may admit multiple plausible future sur-
+face observations. Energy Score evaluates the quality of
+this predictive distribution rather than a single deterministic
+estimate, with lower values indicating better performance.
+Planning Latency. We measure planning-decision latency
+as the time required to evaluate candidate viewpoints and
+select the next exploration action. Median latency char-
+acterizes the typical computational cost of each planning
+configuration. We examine planning latency together with
+AUC and final coverage to evaluate the relationship between
+exploration performance and computational efficiency.
+B.2. Quantitative Results
+We further provide per-scene quantitative evaluations across
+individual outdoor landmarks and indoor building floors to
+assess exploration behavior under diverse spatial geometries.
+Table S1 reports AUC@20 across six unseen Macarons++
+14
+
+
+0
+20
+40
+60
+80
+100
+step
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+coverage
+Alhambra
+0
+30
+60
+90
+120
+150
+step
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+coverage
+2azQ1 L0
+0
+30
+60
+90
+120
+150
+step
+0.0
+0.2
+0.4
+0.6
+0.8
+1.0
+coverage
+TbHJr L2
+0
+20
+40
+60
+80
+100
+step
+Neuschwanstein
+0
+30
+60
+90
+120
+150
+step
+2azQ1 L1
+0
+30
+60
+90
+120
+150
+step
+Z6MFQ L0
+0
+20
+40
+60
+80
+100
+step
+Eiffel Tower
+0
+30
+60
+90
+120
+150
+step
+QUCTc L0
+0
+30
+60
+90
+120
+150
+step
+oLBMN L0
+0
+20
+40
+60
+80
+100
+step
+Manhattan Bridge
+0
+30
+60
+90
+120
+150
+step
+QUCTc L1
+0
+30
+60
+90
+120
+150
+step
+oLBMN L1
+0
+20
+40
+60
+80
+100
+step
+Barts
+0
+30
+60
+90
+120
+150
+step
+TbHJr L0
+0
+30
+60
+90
+120
+150
+step
+oLBMN L2 (Scene 1)
+0
+20
+40
+60
+80
+100
+step
+Sestino Museum
+0
+30
+60
+90
+120
+150
+step
+TbHJr L1
+0
+30
+60
+90
+120
+150
+step
+oLBMN L3
+(a) Macarons++ (100 steps)
+(b) MP3D (150 steps)
+Seen2Map (Ours)
+MAGICIAN
+MACARONS
+SCONE
+FisherRF (Full)
+Random Walk
+Figure S1. Per-scene surface coverage curves on unseen outdoor and indoor benchmarks. (a) Surface coverage over 100 exploration
+steps on six unseen Macarons++ scenes. (b) Surface coverage over 150 exploration steps on 12 MP3D validation floors. Each curve is
+averaged over five shared starting viewpoints per outdoor scene and two per indoor floor. We compare Seen2Map (Ours) against MAGICIAN,
+MACARONS, SCONE, FisherRF (Full), and Random Walk where available. Across both domains, Seen2Map consistently accelerates
+early-stage surface discovery and maintains strong coverage throughout the exploration horizon.
+scenes and 12 MP3D validation floors under shared starting
+viewpoints, while Fig. S1 illustrates the complete surface
+coverage trajectories over 100 steps on Macarons++ and 150
+steps on MP3D.
+On Macarons++, Seen2Map ranks first across all six un-
+seen outdoor scenes, achieving a mean AUC@20 of 43.2
+compared with 33.1 for MACARONS and 30.0 for MAGI-
+CIAN. The largest gains appear on scenes with substantial
+vertical extent or occluded opposite facades, such as Eiffel
+Tower (47.4 vs. 36.1) and Sestino Museum (45.1 vs. 31.2),
+where generative 3D priors anticipate unseen upper struc-
+tures and rear building faces from sparse initial views, guid-
+ing the agent directly toward elevated panoramic viewpoints.
+On MP3D, Seen2Map leads on eight of the 12 validation
+floors and achieves the highest overall mean of 13.7 (versus
+13.1 for SCONE and 11.7 for MAGICIAN), while ranking
+second on three of the remaining four floors. Because indoor
+environments are divided into separate rooms connected by
+narrow doorways, early exploration speed depends strongly
+on whether the initial pose directly faces an open doorway,
+resulting in greater variation across individual floors.
+The full trajectories in Fig. S1 corroborate these findings
+across the entire exploration budget. On outdoor scenes,
+Seen2Map establishes an immediate coverage advantage
+within the initial steps; on geometrically complex landmarks,
+this margin persists throughout the 100-step budget, whereas
+simpler structures naturally saturate toward the end of ex-
+ploration. Across MP3D floors, coverage gains emerge pro-
+gressively as the agent traverses room-to-room transitions,
+confirming that generative surface prediction accelerates ge-
+ometric discovery across both open outdoor structures and
+compartmentalized indoor layouts.
+B.3. Qualitative Exploration Results
+Figure S2 presents qualitative comparisons between
+Seen2Map and MAGICIAN across six representative Mac-
+arons++ scenes over 100 exploration steps. For each scene,
+we visualize the camera trajectory alongside observed scene
+15
+
+
+Seen2Map (Ours)
+MAGICIAN
+Seen2Map (Ours)
+MAGICIAN
+Dunnottar Castle
+Cov@20 0.667  ·  Final 0.975
+Cov@20 0.148  ·  Final 0.964
+Sestino Museum
+Cov@20 0.781  ·  Final 0.987
+Cov@20 0.352  ·  Final 0.730
+Statue of Liberty
+Cov@20 0.722  ·  Final 0.949
+Cov@20 0.456  ·  Final 0.948
+Barts
+Cov@20 0.929  ·  Final 0.996
+Cov@20 0.668  ·  Final 0.995
+Pisa Cathedral
+Cov@20 0.568  ·  Final 0.949
+Cov@20 0.369  ·  Final 0.938
+Neuschwanstein Castle
+Cov@20 0.610  ·  Final 0.935
+Cov@20 0.438  ·  Final 0.930
+Camera path, step 0
+100
+start
+step 100
+Surface first observed at step
+0–20
+21–50
+51–70
+71–100
+never (evaluation region)
+Figure S2. Qualitative comparisons of exploration trajectories and surface discovery on Macarons++. We compare Seen2Map (Ours)
+and MAGICIAN across six representative scenes over 100 exploration steps. Colored paths trace camera movement from the starting pose
+(white circle) to the final pose (orange dot), while scene surfaces are colored by first-observation step interval (gray denotes unobserved
+evaluation regions). Cov@20 and Final report surface coverage at steps 20 and 100, respectively, showing that Seen2Map achieves higher
+early-stage and final coverage across all six scenes.
+surfaces colored by their step interval of first discovery,
+paired with quantitative coverage at step 20 (Cov@20) and
+step 100 (Final).
+Across all six landmarks,
+Seen2Map consistently
+achieves higher Cov@20 than MAGICIAN. The largest
+early-stage gains appear on Dunnottar Castle (0.667 vs.
+0.148) and Sestino Museum (0.781 vs. 0.352), followed
+by substantial margins on Statue of Liberty (0.722 vs. 0.456)
+and Barts (0.929 vs. 0.668). The surface-discovery intervals
+reveal clear differences in planning behavior: Seen2Map
+rapidly ascends to elevated panoramic viewpoints within the
+first 20 steps to capture primary structural facades (blue),
+whereas MAGICIAN spends early steps exploring local
+neighborhoods and relies on later intervals (green, yellow,
+and red) to uncover core geometry.
+Over the full 100-step horizon, Seen2Map also maintains
+higher final coverage across every scene, with a particularly
+pronounced advantage on Sestino Museum (0.987 vs. 0.730)
+where MAGICIAN leaves an entire interior wing unobserved.
+On Dunnottar Castle, Statue of Liberty, Barts, Pisa Cathedral,
+16
+
+
+0.3
+0.5
+1
+2
+5
+10
+Median decision latency (s, log)
+0.25
+0.30
+0.35
+0.40
+0.45
+0.50
+AUC@20
+MAGICIAN
+(a) AUC@20 vs. latency
+K=1
+K=2
+K=4
+K=8
+K=1
+K=2
+K=4
+K=8
+0.3
+0.5
+1
+2
+5
+10
+Median decision latency (s, log)
+0.65
+0.70
+0.75
+0.80
+0.85
+AUC@100
+MAGICIAN
+(b) AUC@100 vs. latency
+K=1
+K=2
+K=4
+K=8
+K=1
+K=2
+K=4
+K=8
+0.3
+0.5
+1
+2
+5
+10
+Median decision latency (s, log)
+0.82
+0.84
+0.86
+0.88
+0.90
+0.92
+0.94
+0.96
+0.98
+Final
+MAGICIAN
+(c) Final vs. latency
+K=1
+K=2
+K=4
+K=8
+K=1
+K=2
+K=4
+K=8
+Ours, Joint-Coverage Replanning
+Ours, One-Step
+MAGICIAN
+Seen2Map (full model, K = 4)
+Figure S3. Exploration performance versus planning latency on Macarons++. Panels (a)–(c) plot AUC@20, AUC@100, and final
+surface coverage against median decision latency (log scale) for One-Step Coverage and Joint-Coverage Replanning across K ∈{1, 2, 4, 8}
+generated hypotheses, alongside MAGICIAN. Horizontal and vertical bars indicate variability across runs. The default Seen2Map
+configuration (star, K = 4) outperforms MAGICIAN across all three exploration metrics while achieving substantially lower planning
+latency.
+1
+2
+3
+4
+5
+Planning depth (steps)
+0.30
+0.35
+0.40
+0.45
+0.50
+AUC@20
+MAGICIAN
+(a) AUC@20 vs. planning depth
+1
+2
+3
+4
+5
+Planning depth (steps)
+0.70
+0.75
+0.80
+0.85
+AUC@100
+MAGICIAN
+(b) AUC@100 vs. planning depth
+1
+2
+3
+4
+5
+Planning depth (steps)
+0.825
+0.850
+0.875
+0.900
+0.925
+0.950
+0.975
+Final
+MAGICIAN
+(c) Final vs. planning depth
+Ours, planning depth 1–5
+Seen2Map (full model, depth 2)
+MAGICIAN
+Figure S4. Ablation of planning depth on Macarons++. Panels (a)–(c) evaluate planning horizons from 1 to 5 steps on AUC@20,
+AUC@100, and final surface coverage. Orange circles denote Seen2Map (with the star marking the default depth-2 configuration), gray
+dashed lines indicate MAGICIAN baselines, and vertical error bars show variability across runs. A two-step lookahead horizon achieves
+peak performance across all three metrics.
+and Neuschwanstein Castle, both methods converge to high
+final completeness (≥0.93), while Seen2Map captures the
+dominant scene geometry much earlier along its trajectory,
+reducing reliance on late-stage corrective sweeps.
+C. Further Analysis
+C.1. Exploration Quality vs. Planning Latency
+We further analyze the trade-off between exploration quality
+and per-step planning latency on Macarons++. Figure S3
+evaluates One-Step Coverage and Joint-Coverage Replan-
+ning across varying hypothesis counts (K ∈{1, 2, 4, 8})
+against MAGICIAN, plotting AUC@20, AUC@100, and fi-
+nal surface coverage as functions of median decision latency.
+Across all evaluated hypothesis counts, Joint-Coverage
+Replanning consistently outperforms One-Step Coverage
+on all three exploration metrics, confirming the value of
+accounting for spatial overlap across consecutive viewpoints.
+Under the default K = 4 setting, two-step joint-coverage
+evaluation boosts AUC@20 from 0.401 to 0.432, AUC@100
+17
+
+
+Colosseum (outdoor, 100 steps)
+Seen2Map (Ours)
+Cov@50 0.613  ·  Final 0.623
+MAGICIAN
+Cov@50 0.827  ·  Final 0.876
+MP3D QUCTc L0 (indoor, 150 steps)
+Seen2Map (Ours)
+Cov@50 0.352  ·  Final 0.899
+MAGICIAN
+Cov@50 0.653  ·  Final 0.676
+Camera path: start
+end
+start
+end
+Surface first observed at step (outdoor / indoor):
+0–20
+21–50
+51–70 / 51–100
+71–100 / 101–150
+never
+Figure S5. Failure cases under unfavorable starting points. Despite stronger average performance across both benchmarks, locally
+constrained starting poses (white circles) can limit short-horizon lookahead. On Colosseum (left), starting near one side causes two-step
+planning to favor immediate near-side surfaces over multi-step transit to the far facade (Final: 0.623 vs. 0.876). On the MP3D floor QUCTc
+L0 (right), starting inside a corridor delays entry into the larger room (Cov@50: 0.352 vs. 0.653), though Seen2Map ultimately achieves
+much higher final coverage (Final: 0.899 vs. 0.676).
+from 0.756 to 0.783, and final coverage from 0.901 to 0.930.
+Crucially, this default configuration dominates MAGICIAN
+in both exploration quality and planning efficiency, raising
+AUC@20 (0.432 vs. 0.300), AUC@100 (0.783 vs. 0.686),
+and final coverage (0.930 vs. 0.901), while cutting median
+decision latency by approximately 40% (3.37 s vs. 5.64 s).
+Under Joint-Coverage Replanning, performance improves
+steadily from K
+=
+1 to K
+=
+4 across AUC@20,
+AUC@100, and final coverage, whereas median decision
+latency grows nearly linearly with K. Beyond K = 4,
+exploration quality saturates: increasing K to 8 yields no
+further gain while nearly doubling planning latency past
+MAGICIAN. We therefore adopt K = 4 as our default
+configuration.
+C.2. Analysis of Planning Depth
+We further investigate the effect of lookahead planning depth
+on exploration performance. Figure S4 extends the planning
+horizon from one to five steps on Macarons++, evaluating
+AUC@20, AUC@100, and final surface coverage, with MA-
+GICIAN included as a reference.
+Increasing the planning depth from one to two steps im-
+proves all three exploration metrics. The two-step configu-
+ration achieves the highest AUC@20 (0.432) and final cov-
+erage (0.930) among the evaluated horizons. Further in-
+creasing the depth to three, four, or five steps provides no
+consistent additional gains, with AUC@100 remaining com-
+parable across deeper horizons and final coverage decreasing
+beyond depth three. These results highlight the benefit of
+jointly evaluating coverage across consecutive viewpoints
+and support the choice of two-step Joint-Coverage Replan-
+ning as the default strategy.
+D. Failure Case Analysis
+Although Seen2Map outperforms baselines on average
+across both benchmarks, we observe degraded performance
+from certain starting viewpoints and analyze these cases be-
+low. Figure S5 presents two examples from outdoor and
+indoor environments, illustrating the challenges of balancing
+short-horizon coverage gains with longer-range exploration
+objectives.
+In the indoor example, Seen2Map initially explores the
+corridor and nearby regions, while MAGICIAN reaches the
+larger unexplored area earlier. Consequently, Seen2Map
+achieves lower coverage at step 50 (0.352 vs. 0.653). How-
+ever, Seen2Map subsequently expands its exploration into
+the larger region and achieves higher final coverage (0.899
+vs. 0.676). This example illustrates how the exploration
+order from a particular starting viewpoint can affect early-
+stage coverage, even when substantial coverage is eventually
+achieved.
+A related challenge appears on Colosseum, where
+Seen2Map primarily explores the upper and near-side re-
+gions before turning back, leaving substantial portions of the
+exterior facade unobserved. MAGICIAN follows a wider
+trajectory around the structure, achieving higher coverage
+at step 50 (0.827 vs. 0.613) and at the end of exploration
+(0.876 vs. 0.623). Our two-step Joint-Coverage Replanning
+evaluates coverage gains within a limited planning horizon,
+whereas reaching distant informative viewpoints may require
+several intermediate movements. These cases highlight the
+importance of incorporating longer-range exploration guid-
+ance alongside efficient local planning. Simply increasing
+the lookahead depth does not consistently improve perfor-
+mance (Fig. S4), motivating more efficient approaches to
+balancing local coverage and long-range exploration.
+18

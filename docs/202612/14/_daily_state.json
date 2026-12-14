@@ -1,0 +1,41 @@
+{
+  "date": "20261214",
+  "date_label": "",
+  "generated_at": "2026-12-14 08:38:18 UTC",
+  "recommend_exists": true,
+  "run_count": 1,
+  "papers": [
+    {
+      "paper_id": "2612.17913v1",
+      "route": "202612/14/2612.17913v1-tensorized-anytime-coverage-planning-for-dubins-vehicles",
+      "title": "Tensorized Anytime Coverage Planning for Dubins Vehicles",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "coverage-nav"
+        }
+      ],
+      "score": 7.0,
+      "evidence": "任意时间覆盖规划器支持部分已知环境下的在线重规划",
+      "first_seen_at": "2026-12-14 08:38:18 UTC",
+      "updated_at": "2026-12-14 08:38:18 UTC"
+    },
+    {
+      "paper_id": "2612.12324v1",
+      "route": "202612/14/2612.12324v1-seen2map-generative-3d-scene-priors-for-active-mapping",
+      "title": "Seen2Map: Generative 3D Scene Priors for Active Mapping",
+      "section": "quick",
+      "tags": [
+        {
+          "kind": "query",
+          "label": "coverage-nav"
+        }
+      ],
+      "score": 6.0,
+      "evidence": "利用生成先验进行主动覆盖建图视角选择",
+      "first_seen_at": "2026-12-14 08:38:18 UTC",
+      "updated_at": "2026-12-14 08:38:18 UTC"
+    }
+  ]
+}

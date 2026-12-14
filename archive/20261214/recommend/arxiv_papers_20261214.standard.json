@@ -1,0 +1,103 @@
+{
+  "mode": "standard",
+  "generated_at": "2026-12-14T08:38:02.431027+00:00",
+  "stats": {
+    "mode": "standard",
+    "tag_count": 1,
+    "deep_divecandidates": 0,
+    "deep_cap": 6,
+    "deep_selected": 0,
+    "quick_candidates": 2,
+    "quick_skim_target": 11,
+    "quick_selected": 2
+  },
+  "deep_dive": [],
+  "quick_skim": [
+    {
+      "id": "2612.17913v1",
+      "source": "arxiv",
+      "title": "Tensorized Anytime Coverage Planning for Dubins Vehicles",
+      "abstract": "Coverage planning for curvature-constrained vehicles requires finding collision-free trajectories that cover target regions under motion constraints. This is computationally challenging because coverage often requires long trajectories, while curvature constraints restrict feasible motion connections. To address this challenge, this paper proposes a GPU-accelerated anytime coverage planner for a Dubins vehicle. The method employs a coverage-state tree with tensorized Dubins and coverage evaluation, enabling efficient multilayer expansion to rapidly find feasible trajectories. Batched joint refinement combines multi-interval replacement and cross-branch reconnection to progressively improve trajectory quality. In partially known environments, the planner supports online replanning by retaining valid search information as new obstacles are discovered. Simulation results demonstrate that the proposed planner finds feasible coverage trajectories up to 428.1 times faster than the fastest corresponding baselines, while reducing the trajectory length required to achieve 99% coverage by 52.1% and 32.3% in the concave and warehouse environments, respectively.",
+      "authors": [
+        "Xiong Xiong",
+        "An T. Le",
+        "Meng Guo"
+      ],
+      "primary_category": "cs.RO",
+      "categories": [
+        "cs.RO"
+      ],
+      "published": "2026-12-11T03:13:03+00:00",
+      "link": "https://arxiv.org/pdf/2612.17913v1",
+      "tags": [
+        "keyword:coverage-nav",
+        "query:coverage-nav"
+      ],
+      "llm_score": 7.0,
+      "llm_evidence_en": "anytime coverage planner supports online replanning in partially known environments",
+      "llm_evidence_cn": "任意时间覆盖规划器支持部分已知环境下的在线重规划",
+      "llm_evidence": "任意时间覆盖规划器支持部分已知环境下的在线重规划",
+      "canonical_evidence": "任意时间覆盖规划器支持部分已知环境下的在线重规划",
+      "llm_tldr_en": "A GPU-accelerated anytime coverage planner for Dubins vehicles uses a tensorized coverage-state tree and batched refinement, supporting online replanning in partially known environments; it is a strong methodological bridge for adaptive coverage.",
+      "llm_tldr_cn": "针对曲率约束车辆覆盖规划计算量大、长轨迹难以快速求解的问题，本文提出GPU加速的任意时间覆盖规划器，利用张量化Dubins覆盖状态树与批量联合精化快速生成并逐步优化轨迹。该方法在部分已知环境中支持在线重规划，可随环境信息更新调整覆盖路线。实验表明其能高效找到可行覆盖轨迹并持续改进质量。其贡献为自适应覆盖规划提供了可迁移的在线规划框架，但未直接使用声呐测深数据。",
+      "llm_tldr": "针对曲率约束车辆覆盖规划计算量大、长轨迹难以快速求解的问题，本文提出GPU加速的任意时间覆盖规划器，利用张量化Dubins覆盖状态树与批量联合精化快速生成并逐步优化轨迹。该方法在部分已知环境中支持在线重规划，可随环境信息更新调整覆盖路线。实验表明其能高效找到可行覆盖轨迹并持续改进质量。其贡献为自适应覆盖规划提供了可迁移的在线规划框架，但未直接使用声呐测深数据。",
+      "llm_title_zh": "面向Dubins车辆的张量化任意时间覆盖规划",
+      "llm_motivation_cn": "曲率约束车辆覆盖规划需处理长轨迹与运动约束，计算复杂且难以在线调整。",
+      "llm_method_cn": "构建GPU加速的张量化覆盖状态树，结合批量多区间替换与跨分支重连进行任意时间优化。",
+      "llm_result_cn": "该方法能快速生成可行覆盖轨迹并在部分已知环境中支持在线重规划，持续提升轨迹质量。",
+      "llm_conclusion_cn": "为覆盖路径规划提供了可迁移的在线任意时间框架，但尚未结合海洋声呐测深。",
+      "llm_tags": [
+        "query:coverage-nav"
+      ],
+      "matched_query_tag": "query:coverage-nav",
+      "matched_query_text": "online path replanning for coverage surveys as new bathymetry becomes available",
+      "matched_requirement_id": "req-5",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "7"
+    },
+    {
+      "id": "2612.12324v1",
+      "source": "arxiv",
+      "title": "Seen2Map: Generative 3D Scene Priors for Active Mapping",
+      "abstract": "Active 3D mapping aims to reconstruct an unknown environment efficiently within a limited movement budget. Existing methods rely on deterministic occupancy predictors that smooth over ambiguous unseen geometry, requiring slow and exhaustive trajectory search to compensate for imprecise predictions during early exploration. We present Seen2Map, a framework that improves both exploration performance and efficiency by leveraging generative 3D scene priors for viewpoint selection. Instead of decoding dense 3D volumes for every candidate action, Seen2Map encodes the partial 3D map into a shared 3D latent representation and projects these features along candidate viewing frustums to generate only the visible surfaces relevant to coverage evaluation. By conditioning a rectified-flow model on current map visibility, our approach preserves verified free space and known surfaces while generating plausible 3D surfaces strictly within unobserved regions. Using these generated surfaces, our planner scores consecutive candidate viewpoints by their combined new coverage, selecting complementary moves without costly search. Experiments on indoor and outdoor benchmarks show that Seen2Map outperforms state-of-the-art methods with large gains in early exploration, higher final coverage, and substantially faster online planning.",
+      "authors": [
+        "Jiahui Zhang",
+        "Feng Qiao",
+        "M. Usman Rafique",
+        "Yu Zhang"
+      ],
+      "primary_category": "cs.CV",
+      "categories": [
+        "cs.CV",
+        "cs.RO"
+      ],
+      "published": "2026-12-08T02:08:13+00:00",
+      "link": "https://arxiv.org/pdf/2612.12324v1",
+      "tags": [
+        "keyword:coverage-nav",
+        "query:coverage-nav"
+      ],
+      "llm_score": 6.0,
+      "llm_evidence_en": "generative priors for viewpoint selection in active coverage mapping",
+      "llm_evidence_cn": "利用生成先验进行主动覆盖建图视角选择",
+      "llm_evidence": "利用生成先验进行主动覆盖建图视角选择",
+      "canonical_evidence": "利用生成先验进行主动覆盖建图视角选择",
+      "llm_tldr_en": "Active 3D mapping must reconstruct unknown scenes under a limited movement budget, but deterministic occupancy predictors need costly trajectory search. Seen2Map encodes the partial map into a shared 3D latent and projects features along candidate view frustums to evaluate coverage, using generative scene priors to pick efficient viewpoints and improve exploration performance.",
+      "llm_tldr_cn": "针对有限移动预算下高效重建未知环境的主动三维建图问题，现有确定性占据预测器会平滑未知几何，导致需缓慢穷举轨迹搜索。本文提出Seen2Map，将部分三维地图编码为共享潜在表示，并沿候选视锥投影特征以仅生成与覆盖评估相关的可见表面，同时借助生成式场景先验选择视角。实验表明该方法在提升探索性能的同时显著降低搜索开销，为未知环境覆盖建图提供了更高效的视角规划思路。",
+      "llm_tldr": "针对有限移动预算下高效重建未知环境的主动三维建图问题，现有确定性占据预测器会平滑未知几何，导致需缓慢穷举轨迹搜索。本文提出Seen2Map，将部分三维地图编码为共享潜在表示，并沿候选视锥投影特征以仅生成与覆盖评估相关的可见表面，同时借助生成式场景先验选择视角。实验表明该方法在提升探索性能的同时显著降低搜索开销，为未知环境覆盖建图提供了更高效的视角规划思路。",
+      "llm_title_zh": "Seen2Map：面向主动建图的生成式三维场景先验",
+      "llm_motivation_cn": "现有主动建图依赖确定性占据预测，早期探索预测不准且需缓慢穷举轨迹搜索。",
+      "llm_method_cn": "将部分三维地图编码为共享潜在表示，沿候选视锥投影生成可见表面，并用生成式场景先验选择视角。",
+      "llm_result_cn": "该方法同时提升探索性能与效率，减少了对密集体素解码和穷举搜索的依赖。",
+      "llm_conclusion_cn": "生成式场景先验可有效指导覆盖建图的视角选择，为未知环境高效重建提供新途径。",
+      "llm_tags": [
+        "query:coverage-nav"
+      ],
+      "matched_query_tag": "query:coverage-nav",
+      "matched_query_text": "coverage path planning for sonar-equipped marine robots mapping unknown terrain",
+      "matched_requirement_id": "req-6",
+      "selection_source": "fresh_fetch",
+      "quick_tier": "6"
+    }
+  ]
+}
